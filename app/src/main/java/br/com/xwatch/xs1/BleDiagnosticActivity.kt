@@ -63,6 +63,7 @@ class BleDiagnosticActivity : Activity() {
     private val connectionState = BleConnectionState()
     private var gatt: BluetoothGatt? = null
     private val reconnectPolicy = ManualReconnectPolicy()
+    private val pendingBleAction = PendingBleAction()
     private lateinit var reconnectButton: Button
     private var readRequested = false
     private val readSequence = GattReadSequence<BluetoothGattCharacteristic>()
@@ -479,7 +480,11 @@ class BleDiagnosticActivity : Activity() {
     }
 
     private fun startScan() {
-        if (!permitted()) { requestPermissions(requiredPermissions(), 120); return }
+        if (!permitted()) {
+            pendingBleAction.request(PendingBleAction.Action.Scan)
+            requestPermissions(requiredPermissions(), 120)
+            return
+        }
         if (adapter?.isEnabled != true) { log("Ative o Bluetooth."); return }
         stopScan()
         scanGeneration++
@@ -551,10 +556,14 @@ class BleDiagnosticActivity : Activity() {
     }
 
     private fun inspect(address: String) {
+        if (!permitted()) {
+            pendingBleAction.request(PendingBleAction.Action.Inspect(address))
+            requestPermissions(requiredPermissions(), 120)
+            return
+        }
+        val device = found[address] ?: return
         reconnectPolicy.selected(address)
         updateReconnectButton()
-        if (!permitted()) { requestPermissions(requiredPermissions(), 120); return }
-        val device = found[address] ?: return
         stopScan()
         try {
             clearConnectionTimeout()
@@ -636,11 +645,16 @@ class BleDiagnosticActivity : Activity() {
     override fun onRequestPermissionsResult(code: Int, permissions: Array<out String>, results: IntArray) {
         super.onRequestPermissionsResult(code, permissions, results)
         if (code == 120) {
-            if (permitted()) startScan() else log("Permissão BLE negada.")
+            when (val action = pendingBleAction.consume(permitted())) {
+                PendingBleAction.Action.Scan -> startScan()
+                is PendingBleAction.Action.Inspect -> inspect(action.address)
+                null -> log("Permissão BLE negada ou ação cancelada.")
+            }
         }
     }
 
     override fun onDestroy() {
+        pendingBleAction.clear()
         if (receiverRegistered) { unregisterReceiver(bluetoothStateReceiver); receiverRegistered = false }
         stopScan()
         clearConnectionTimeout()
