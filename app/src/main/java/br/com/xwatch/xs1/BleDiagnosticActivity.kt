@@ -654,6 +654,7 @@ class BleDiagnosticActivity : Activity() {
     }
 
     override fun onDestroy() {
+        pendingBleAction.clear()
         if (receiverRegistered) { unregisterReceiver(bluetoothStateReceiver); receiverRegistered = false }
         stopScan()
         clearConnectionTimeout()
