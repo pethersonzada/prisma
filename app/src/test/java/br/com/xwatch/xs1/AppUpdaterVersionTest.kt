@@ -3,6 +3,7 @@ package br.com.xwatch.xs1
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.net.URL
 
 class AppUpdaterVersionTest {
     @Test fun newerBetaIsRecognized() {
@@ -34,5 +35,18 @@ class AppUpdaterVersionTest {
 
     @Test fun malformedVersionIsRejected() {
         assertFalse(AppUpdater.isNewer("not-a-version", "v0.1.0-beta.1"))
+    }
+    @Test fun rejectsVersionsWithLeadingZeros() {
+        assertFalse(AppUpdater.acceptsRelease("v01.2.3", false, false, true))
+        assertFalse(AppUpdater.acceptsRelease("v1.2.3-beta.01", true, false, true))
+        assertTrue(AppUpdater.acceptsRelease("v0.1.0-beta.0", true, false, true))
+    }
+
+    @Test fun onlyAcceptsSecureDownloadDestinations() {
+        assertTrue(AppUpdater.isAllowedDownloadUrl(URL("https://objects.githubusercontent.com/file")))
+        assertFalse(AppUpdater.isAllowedDownloadUrl(URL("http://objects.githubusercontent.com/file")))
+        assertFalse(AppUpdater.isAllowedDownloadUrl(URL("https://githubusercontent.com.evil.example/file")))
+        assertFalse(AppUpdater.isAllowedDownloadUrl(URL("https://github.com:8443/file")))
+        assertFalse(AppUpdater.isAllowedDownloadUrl(URL("https://user@github.com/file")))
     }
 }

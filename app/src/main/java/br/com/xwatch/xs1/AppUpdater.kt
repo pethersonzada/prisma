@@ -41,7 +41,7 @@ object AppUpdater {
     }
 
     private fun version(tag: String): Version? {
-        val match = Regex("""^v(\d+)\.(\d+)\.(\d+)(?:-beta\.(\d+))?$""").matchEntire(tag) ?: return null
+        val match = Regex("""^v(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-beta\.(0|[1-9]\d*))?$""").matchEntire(tag) ?: return null
         val major = match.groupValues[1].toIntOrNull() ?: return null
         val minor = match.groupValues[2].toIntOrNull() ?: return null
         val patch = match.groupValues[3].toIntOrNull() ?: return null
@@ -111,6 +111,11 @@ object AppUpdater {
         }
     }
 
+    internal fun isAllowedDownloadUrl(url: URL): Boolean =
+        url.protocol == "https" &&
+            (url.host == "github.com" || url.host.endsWith(".githubusercontent.com")) &&
+            (url.port == -1 || url.port == 443) && url.userInfo == null
+
     fun download(context: Context, release: AppRelease, progress: (Long, Long) -> Unit): Uri {
         val expected = release.digest.removePrefix("sha256:").lowercase()
         require(release.digest.startsWith("sha256:") && expected.matches(Regex("[a-f0-9]{64}"))) {
@@ -124,9 +129,7 @@ object AppUpdater {
         val conn = if (status in 300..399) {
             val destination = try {
                 val url = URL(initial.getHeaderField("Location") ?: error("Redirecionamento sem destino"))
-                require(url.protocol == "https" &&
-                    (url.host == "github.com" || url.host.endsWith(".githubusercontent.com")) &&
-                    (url.port == -1 || url.port == 443) && url.userInfo == null) {
+                require(isAllowedDownloadUrl(url)) {
                     "Redirecionamento de download não autorizado"
                 }
                 url
