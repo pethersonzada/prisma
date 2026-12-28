@@ -183,8 +183,9 @@ class BleDiagnosticActivity : Activity() {
                             clearConnectionTimeout()
                             gatt = null
                             connectionState.dispatch(BleConnectionState.Event.CLOSED)
-                            connection.disconnect()
+                            try { connection.disconnect() } catch (_: SecurityException) { }
                             closeGatt(connection)
+                            updateReconnectButton()
                         }
                     } catch (_: SecurityException) {
                         log("Permissão de conexão revogada.")
