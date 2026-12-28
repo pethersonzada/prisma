@@ -71,9 +71,9 @@ object AppUpdater {
             }
     }
 
-    fun isNewer(tag: String): Boolean {
+    fun isNewer(tag: String, installedTag: String = "v${BuildConfig.VERSION_NAME}"): Boolean {
         val remote = version(tag) ?: return false
-        val current = version("v${BuildConfig.VERSION_NAME}") ?: return false
+        val current = version(installedTag) ?: return false
         return remote > current
     }
 
