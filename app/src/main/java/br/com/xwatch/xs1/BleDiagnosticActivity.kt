@@ -28,6 +28,8 @@ class BleDiagnosticActivity : Activity() {
     private lateinit var devices: LinearLayout
     private lateinit var scanButton: Button
     private var scanning = false
+    private var scanGeneration = 0
+    private var scanTimeout: Runnable? = null
     private var gatt: BluetoothGatt? = null
     private var connectionTimeout: Runnable? = null
 
@@ -45,6 +47,7 @@ class BleDiagnosticActivity : Activity() {
     private val scannerCallback = object : ScanCallback() {
         override fun onScanResult(callbackType: Int, result: ScanResult) {
             runOnUiThread {
+                if (!scanning) return@runOnUiThread
                 val address = result.device.address
                 if (!found.containsKey(address)) {
                     found[address] = result.device
@@ -58,18 +61,34 @@ class BleDiagnosticActivity : Activity() {
             }
         }
         override fun onScanFailed(errorCode: Int) {
-            runOnUiThread { log("Falha na busca: " + errorCode); stopScan() }
+            runOnUiThread {
+                if (scanning) { log("Falha na busca: " + errorCode); stopScan() }
+            }
         }
     }
 
     private val gattCallback = object : BluetoothGattCallback() {
         override fun onConnectionStateChange(connection: BluetoothGatt, status: Int, newState: Int) {
             if (status == BluetoothGatt.GATT_SUCCESS && newState == BluetoothProfile.STATE_CONNECTED) {
-                runOnUiThread { log("Conectado. Descobrindo serviços GATT...") }
-                try {
-                    if (!connection.discoverServices()) runOnUiThread { log("Não foi possível descobrir serviços.") }
-                } catch (_: SecurityException) {
-                    runOnUiThread { log("Permissão de conexão revogada.") }
+                runOnUiThread {
+                    if (gatt === connection) log("Conectado. Descobrindo serviços GATT...")
+                }
+                runOnUiThread {
+                    if (gatt !== connection) return@runOnUiThread
+                    try {
+                        if (!connection.discoverServices()) {
+                            log("Não foi possível descobrir serviços.")
+                            clearConnectionTimeout()
+                            gatt = null
+                            connection.disconnect()
+                            connection.close()
+                        }
+                    } catch (_: SecurityException) {
+                        log("Permissão de conexão revogada.")
+                        clearConnectionTimeout()
+                        gatt = null
+                        connection.close()
+                    }
                 }
             } else {
                 runOnUiThread {
@@ -152,6 +171,7 @@ class BleDiagnosticActivity : Activity() {
         if (!permitted()) { requestPermissions(requiredPermissions(), 120); return }
         if (adapter?.isEnabled != true) { log("Ative o Bluetooth."); return }
         stopScan()
+        scanGeneration++
         found.clear()
         devices.removeAllViews()
         try {
@@ -160,11 +180,16 @@ class BleDiagnosticActivity : Activity() {
             scanning = true
             scanButton.isEnabled = false
             log("Busca iniciada.")
-            handler.postDelayed({ stopScan() }, 12_000)
+            val generation = scanGeneration
+            val timeout = Runnable { if (scanning && generation == scanGeneration) stopScan() }
+            scanTimeout = timeout
+            handler.postDelayed(timeout, 12_000)
         } catch (_: SecurityException) { log("Permissão BLE insuficiente.") }
     }
 
     private fun stopScan() {
+        scanTimeout?.let { handler.removeCallbacks(it) }
+        scanTimeout = null
         if (!scanning) return
         scanning = false
         scanButton.isEnabled = true
