@@ -576,9 +576,11 @@ class BleDiagnosticActivity : Activity() {
             log("Estado de vínculo: $bond. Conexão GATT não confirma autenticação do aplicativo.")
             val connection = GattTransport.connect(this, device, gattCallback)
             gatt = connection
+            updateReconnectButton()
             if (connection == null) {
                 connectionState.dispatch(BleConnectionState.Event.CLOSED)
                 log("Não foi possível iniciar a conexão GATT.")
+                updateReconnectButton()
                 return
             }
             timeouts.start(BleTimeouts.Kind.CONNECTION, 20_000) {
@@ -595,6 +597,7 @@ class BleDiagnosticActivity : Activity() {
             gatt = null
             connectionState.dispatch(BleConnectionState.Event.CLOSED)
             log("Permissão de conexão insuficiente.")
+            updateReconnectButton()
         }
     }
 
