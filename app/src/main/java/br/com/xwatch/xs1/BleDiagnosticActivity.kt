@@ -75,7 +75,7 @@ class BleDiagnosticActivity : Activity() {
                 if (status == BluetoothGatt.GATT_SUCCESS) {
                     log("Serviços GATT: " + connection.services.size)
                     connection.services.forEach { service ->
-                        log("Serviço: " + service.uuid.toString())
+                        log("Serviço: " + service.uuid.toString() + " | " + GattServiceClassifier.describe(service.uuid))
                         service.characteristics.forEach { characteristic ->
                             log("  Característica: " + characteristic.uuid.toString() +
                                 " | propriedades: 0x" + characteristic.properties.toString(16))
