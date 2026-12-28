@@ -21,8 +21,8 @@ jobs:
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
-      - name: Compilar APK de depuração
-        run: gradle --no-daemon :app:assembleDebug
+      - name: Executar testes unitários e compilar APK
+        run: gradle --no-daemon :app:testDebugUnitTest :app:assembleDebug
       - name: Publicar artefato de teste
         uses: actions/upload-artifact@v4
         with:
