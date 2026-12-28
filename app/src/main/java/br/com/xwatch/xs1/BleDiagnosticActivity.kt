@@ -206,8 +206,8 @@ class BleDiagnosticActivity : Activity() {
                 return
             }
             if (status == BluetoothGatt.GATT_SUCCESS && newState == BluetoothProfile.STATE_CONNECTED) {
-                if (gatt === connection) log("Conectado. Descobrindo serviços GATT...")
                 if (gatt === connection && transition(BleConnectionState.Event.CONNECTED)) {
+                    log("Conectado. Descobrindo serviços GATT...")
                     try {
                         if (!connection.discoverServices()) {
                             log("Não foi possível descobrir serviços.")
