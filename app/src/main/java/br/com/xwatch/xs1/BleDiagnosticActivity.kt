@@ -6,7 +6,6 @@ import android.app.AlertDialog
 import android.bluetooth.BluetoothDevice
 import android.bluetooth.BluetoothAdapter
 import android.bluetooth.BluetoothGatt
-import android.bluetooth.BluetoothGattCallback
 import android.bluetooth.BluetoothGattCharacteristic
 import android.bluetooth.BluetoothManager
 import android.bluetooth.BluetoothProfile
@@ -166,11 +165,8 @@ class BleDiagnosticActivity : Activity() {
 
         private fun handleConnectionStateChange(connection: BluetoothGatt, status: Int, newState: Int) {
             if (status == BluetoothGatt.GATT_SUCCESS && newState == BluetoothProfile.STATE_CONNECTED) {
-                runOnUiThread {
-                    if (gatt === connection) log("Conectado. Descobrindo serviços GATT...")
-                }
-                runOnUiThread {
-                    if (gatt !== connection || !connectionState.dispatch(BleConnectionState.Event.CONNECTED)) return@runOnUiThread
+                if (gatt === connection) log("Conectado. Descobrindo serviços GATT...")
+                if (gatt === connection && connectionState.dispatch(BleConnectionState.Event.CONNECTED)) {
                     try {
                         if (!connection.discoverServices()) {
                             log("Não foi possível descobrir serviços.")
@@ -192,8 +188,7 @@ class BleDiagnosticActivity : Activity() {
                     }
                 }
             } else {
-                runOnUiThread {
-                    if (gatt === connection) {
+                if (gatt === connection) {
                         clearConnectionTimeout()
                         clearReadTimeout()
                         readRequested = false
@@ -203,7 +198,6 @@ class BleDiagnosticActivity : Activity() {
                         gatt = null
                         connectionState.dispatch(BleConnectionState.Event.CLOSED)
                         log("Conexão encerrada. Código: " + status)
-                    }
                 }
                 closeGatt(connection)
             }
