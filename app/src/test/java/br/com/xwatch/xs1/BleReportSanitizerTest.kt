@@ -43,4 +43,9 @@ class BleReportSanitizerTest {
         val result = BleReportSanitizer.sanitize("Nome GAP: Ana XS-1 | 2026-12-28 12:30:00")
         assertEquals("Nome GAP: [NOME OCULTO] | 2026-12-28 12:30:00", result)
     }
+
+    @Test fun hidesMultipleGapNamesWithoutCrossingLines() {
+        val report = "Nome GAP: Ana | 2026-12-28 12:30:00\nServiço: 1800\nNome GAP: João"
+        assertEquals("Nome GAP: [NOME OCULTO] | 2026-12-28 12:30:00\nServiço: 1800\nNome GAP: [NOME OCULTO]", BleReportSanitizer.sanitize(report))
+    }
 }
