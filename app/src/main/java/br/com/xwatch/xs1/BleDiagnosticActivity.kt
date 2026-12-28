@@ -45,6 +45,8 @@ class BleDiagnosticActivity : Activity() {
     private val maxReportEntries = 500
     private val maxDevices = 100
     private lateinit var output: TextView
+    private lateinit var statusText: TextView
+    private lateinit var advancedTools: LinearLayout
     private lateinit var devices: LinearLayout
     private lateinit var scanButton: Button
     private var scanning = false
@@ -124,6 +126,12 @@ class BleDiagnosticActivity : Activity() {
         if (report.size >= maxReportEntries) report.removeAt(0)
         report.add("$message | $timestamp")
         output.text = report.joinToString("\n")
+        if (::statusText.isInitialized) statusText.text = when {
+            scanning -> "Buscando relógios próximos..."
+            gatt != null && readRequested -> "Lendo informações do relógio..."
+            gatt != null -> "Conectado. Você pode ler as informações básicas."
+            else -> "Desconectado. Toque em Buscar relógios para começar."
+        }
     }
 
     private var scannerCallback: ScanCallback? = null
@@ -174,6 +182,12 @@ class BleDiagnosticActivity : Activity() {
     )
 
         private fun handleConnectionStateChange(connection: BluetoothGatt, status: Int, newState: Int) {
+            // Um callback tardio de uma conexão substituída nunca pode reabrir a sessão.
+            // Feche seu GATT mesmo se o Android informar STATE_CONNECTED depois do cancelamento.
+            if (gatt !== connection) {
+                closeGatt(connection)
+                return
+            }
             if (status == BluetoothGatt.GATT_SUCCESS && newState == BluetoothProfile.STATE_CONNECTED) {
                 if (gatt === connection) log("Conectado. Descobrindo serviços GATT...")
                 if (gatt === connection && connectionState.dispatch(BleConnectionState.Event.CONNECTED)) {
@@ -268,17 +282,29 @@ class BleDiagnosticActivity : Activity() {
             button.minHeight = dp(52)
         }
         root.addView(TextView(this).apply {
-            text = "Diagnóstico BLE do XWatch XS-1"
+            text = "Conectar ao relógio"
             textSize = 23f
             setTextColor(Color.rgb(19, 43, 60))
             setTypeface(null, Typeface.BOLD)
         })
         root.addView(TextView(this).apply {
-            text = "Busca e enumeração GATT somente leitura. Selecione apenas seu relógio. Não altera firmware ou bootloader."
+            text = "1. Busque o relógio. 2. Selecione o dispositivo. 3. Leia as informações básicas. O aplicativo não modifica o relógio."
         })
+        addSpace(14)
+        statusText = TextView(this).apply {
+            text = "Desconectado. Toque em Buscar relógios para começar."
+            textSize = 15f
+            setTextColor(Color.rgb(19, 43, 60))
+            setPadding(dp(14), dp(14), dp(14), dp(14))
+            background = GradientDrawable().apply {
+                setColor(Color.rgb(227, 242, 241))
+                cornerRadius = dp(12).toFloat()
+            }
+        }
+        root.addView(statusText)
         addSpace(16)
         scanButton = Button(this).apply {
-            text = "Buscar dispositivos (12 segundos)"
+            text = "1. Buscar relógios próximos"
             setOnClickListener { startScan() }
         }
         styleButton(scanButton, true)
@@ -293,7 +319,7 @@ class BleDiagnosticActivity : Activity() {
         })
         addSpace(10)
         reconnectButton = Button(this).apply {
-            text = "Reconectar manualmente"
+            text = "Reconectar ao último relógio"
             isEnabled = false
             setOnClickListener {
                 val address = reconnectPolicy.address() ?: return@setOnClickListener
@@ -307,7 +333,7 @@ class BleDiagnosticActivity : Activity() {
         root.addView(reconnectButton)
         addSpace(10)
         readButton = Button(this).apply {
-            text = "Ler nome, aparência e bateria"
+            text = "3. Ler nome, aparência e bateria"
             isEnabled = false
             setOnClickListener {
                 val connection = gatt ?: return@setOnClickListener
@@ -323,7 +349,23 @@ class BleDiagnosticActivity : Activity() {
         }
         root.addView(readButton)
         addSpace(10)
+        addSpace(12)
+        advancedTools = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            visibility = android.view.View.GONE
+        }
         root.addView(Button(this).apply {
+            text = "Mostrar histórico e ferramentas avançadas"
+            styleButton(this)
+            setOnClickListener {
+                advancedTools.visibility = if (advancedTools.visibility == android.view.View.GONE)
+                    android.view.View.VISIBLE else android.view.View.GONE
+                text = if (advancedTools.visibility == android.view.View.VISIBLE)
+                    "Ocultar ferramentas avançadas" else "Mostrar histórico e ferramentas avançadas"
+            }
+        })
+        root.addView(advancedTools)
+        advancedTools.addView(Button(this).apply {
             text = "Compartilhar relatório"
             setOnClickListener {
                 val data = "XWatch XS-1 | " + BuildConfig.VERSION_NAME + "\n" +
@@ -335,8 +377,8 @@ class BleDiagnosticActivity : Activity() {
             }
             styleButton(this)
         })
-        addSpace(10)
-        root.addView(Button(this).apply {
+        advancedTools.addView(TextView(this).apply { minHeight = dp(10) })
+        advancedTools.addView(Button(this).apply {
             text = "Salvar sessão"
             styleButton(this)
             setOnClickListener {
@@ -345,14 +387,14 @@ class BleDiagnosticActivity : Activity() {
                 log("Sessão salva no dispositivo, sem nomes ou endereços Bluetooth.")
             }
         })
-        addSpace(10)
-        root.addView(Button(this).apply {
+        advancedTools.addView(TextView(this).apply { minHeight = dp(10) })
+        advancedTools.addView(Button(this).apply {
             text = "Histórico e exportação"
             styleButton(this)
             setOnClickListener { showHistory() }
         })
-        addSpace(10)
-        root.addView(Button(this).apply {
+        advancedTools.addView(TextView(this).apply { minHeight = dp(10) })
+        advancedTools.addView(Button(this).apply {
             text = "Importar diagnóstico JSON"
             styleButton(this)
             setOnClickListener {
@@ -364,8 +406,8 @@ class BleDiagnosticActivity : Activity() {
                 catch (_: Exception) { log("Nenhum aplicativo disponível para escolher o arquivo.") }
             }
         })
-        addSpace(10)
-        root.addView(Button(this).apply {
+        advancedTools.addView(TextView(this).apply { minHeight = dp(10) })
+        advancedTools.addView(Button(this).apply {
             text = "Retenção do histórico"
             styleButton(this)
             setOnClickListener {
@@ -386,15 +428,15 @@ class BleDiagnosticActivity : Activity() {
             }
         })
         addSpace(16)
-        root.addView(TextView(this).apply { text = "Dispositivos encontrados"; textSize = 18f; setTextColor(Color.rgb(19, 43, 60)); setTypeface(null, Typeface.BOLD) })
+        root.addView(TextView(this).apply { text = "2. Selecione seu relógio"; textSize = 18f; setTextColor(Color.rgb(19, 43, 60)); setTypeface(null, Typeface.BOLD) })
         addSpace(8)
         devices = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         root.addView(devices)
         addSpace(18)
-        root.addView(TextView(this).apply { text = "Registro da sessão"; textSize = 18f; setTextColor(Color.rgb(19, 43, 60)); setTypeface(null, Typeface.BOLD) })
+        root.addView(TextView(this).apply { text = "Detalhes técnicos da conexão"; textSize = 18f; setTextColor(Color.rgb(19, 43, 60)); setTypeface(null, Typeface.BOLD) })
         addSpace(8)
         output = TextView(this).apply {
-            text = "Aguardando busca."
+            text = "Os eventos da conexão aparecerão aqui."
             textSize = 13f
             setTextColor(Color.rgb(40, 60, 70))
             setPadding(dp(12), dp(12), dp(12), dp(12))
