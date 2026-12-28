@@ -37,6 +37,22 @@ class DiagnosticHistory(context: Context) {
         prefs.edit().putString("sessions", json.toString()).apply()
     }
 
+    /** Deletes one exact stored session, leaving other sessions untouched. */
+    fun delete(session: DiagnosticSession): Boolean {
+        val sessions = all().toMutableList()
+        if (!sessions.remove(session)) return false
+        persist(sessions)
+        return true
+    }
+
+    private fun persist(sessions: List<DiagnosticSession>) {
+        val json = JSONArray()
+        sessions.forEach {
+            json.put(JSONObject().put("time", it.time).put("report", it.report).put("app_version", it.version))
+        }
+        prefs.edit().putString("sessions", json.toString()).apply()
+    }
+
     fun clear() { prefs.edit().remove("sessions").apply() }
 }
 
