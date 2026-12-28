@@ -113,49 +113,24 @@ jobs:
           AAPT="$(find "$ANDROID_HOME/build-tools" -name aapt -type f | sort -V | tail -n 1)"
           NEW_CERT="$("$SIGNER" verify --print-certs "$APK" | sed -n 's/^Signer #1 certificate SHA-256 digest: //p' | head -n 1)"
           [[ -n "$NEW_CERT" ]] || { echo "::error::Certificado do novo APK indisponível."; exit 1; }
-          NEW_CODE="$("$AAPT" dump badging "$APK" | sed -n "s/.*versionCode='\\([0-9]*\\)'.*/\\1/p" | head -n 1)"
+          NEW_CODE="$("$AAPT" dump badging "$APK" | sed -n "s/.*versionCode='\([0-9]*\)'.*/\1/p" | head -n 1)"
           [[ "$NEW_CODE" == "$VERSION_CODE" ]] || { echo "::error::versionCode do APK diverge da entrada."; exit 1; }
           mkdir -p "$RUNNER_TEMP/releases-anteriores"
-          gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq '.[] | select(.draft == false) | .assets[]? | select(.name | endswith(".apk")) | [.id, .name] | @tsv' > "$RUNNER_TEMP/releases-anteriores/assets.tsv"
-          if [[ ! -s "$RUNNER_TEMP/releases-anteriores/assets.tsv" ]]; then
+          gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq '.[] | select(.draft == false) | .assets[]? | select(.name | endswith(".apk")) | .id' > "$RUNNER_TEMP/releases-anteriores/ids.txt"
+          if [[ ! -s "$RUNNER_TEMP/releases-anteriores/ids.txt" ]]; then
             echo "Primeira publicação com APK; não há certificado anterior para comparar."
           else
-            while IFS=
-        env:
-          GH_TOKEN: ${{ secrets.XWATCH_RELEASE_TOKEN }}
-          CHANNEL: ${{ inputs.channel }}
-        run: |
-          set -euo pipefail
-          [[ -n "$GH_TOKEN" ]] || { echo "::error::Falta o secret XWATCH_RELEASE_TOKEN."; exit 1; }
-          ACTOR="$(gh api user --jq .login)"
-          [[ "$ACTOR" == "pethersonzada" ]] || {
-            echo "::error::O token pertence a $ACTOR, não a pethersonzada."
-            exit 1
-          }
-          if gh release view "$TAG" >/dev/null 2>&1; then
-            echo "::error::A release já existe; escolha outra versão."
-            exit 1
-          fi
-          FLAGS=()
-          if [[ "$CHANNEL" == "experimental" ]]; then FLAGS+=(--prerelease); else FLAGS+=(--latest); fi
-          gh release create "$TAG" "dist/xwatch-xs1-$TAG.apk" dist/SHA256SUMS.txt \
-            --target "$GITHUB_SHA" --title "XWatch XS-1 $TAG" \
-            --notes "APK Android assinado. Versão $VERSION (versionCode $VERSION_CODE)." \
-            "${FLAGS[@]}"
-      - name: Limpar arquivo de assinatura
-        if: always()
-        run: rm -f "$RUNNER_TEMP/xwatch-release.jks"
-\\t' read -r ASSET_ID ASSET_NAME; do
+            while read -r ASSET_ID; do
               OLD="$RUNNER_TEMP/releases-anteriores/$ASSET_ID.apk"
               gh api -H "Accept: application/octet-stream" "repos/$GITHUB_REPOSITORY/releases/assets/$ASSET_ID" > "$OLD"
-              "$SIGNER" verify "$OLD" >/dev/null || { echo "::error::APK anterior inválido: $ASSET_NAME"; exit 1; }
+              "$SIGNER" verify "$OLD" >/dev/null || { echo "::error::APK anterior inválido: $ASSET_ID"; exit 1; }
               OLD_CERT="$("$SIGNER" verify --print-certs "$OLD" | sed -n 's/^Signer #1 certificate SHA-256 digest: //p' | head -n 1)"
-              [[ "$OLD_CERT" == "$NEW_CERT" ]] || { echo "::error::Certificado diferente do APK anterior: $ASSET_NAME"; exit 1; }
-              OLD_CODE="$("$AAPT" dump badging "$OLD" | sed -n "s/.*versionCode='\\([0-9]*\\)'.*/\\1/p" | head -n 1)"
-              [[ "$OLD_CODE" =~ ^[0-9]+$ ]] || { echo "::error::versionCode anterior inválido: $ASSET_NAME"; exit 1; }
-              (( NEW_CODE > OLD_CODE )) || { echo "::error::versionCode precisa superar $OLD_CODE ($ASSET_NAME)."; exit 1; }
+              [[ "$OLD_CERT" == "$NEW_CERT" ]] || { echo "::error::Certificado diferente do APK anterior: $ASSET_ID"; exit 1; }
+              OLD_CODE="$("$AAPT" dump badging "$OLD" | sed -n "s/.*versionCode='\([0-9]*\)'.*/\1/p" | head -n 1)"
+              [[ "$OLD_CODE" =~ ^[0-9]+$ ]] || { echo "::error::versionCode anterior inválido: $ASSET_ID"; exit 1; }
+              (( NEW_CODE > OLD_CODE )) || { echo "::error::versionCode precisa superar $OLD_CODE ($ASSET_ID)."; exit 1; }
               rm -f "$OLD"
-            done < "$RUNNER_TEMP/releases-anteriores/assets.tsv"
+            done < "$RUNNER_TEMP/releases-anteriores/ids.txt"
           fi
       - name: Publicar release com identidade do proprietário
         env:
