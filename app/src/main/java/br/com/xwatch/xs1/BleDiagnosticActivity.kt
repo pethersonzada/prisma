@@ -6,7 +6,6 @@ import android.app.AlertDialog
 import android.bluetooth.BluetoothDevice
 import android.bluetooth.BluetoothAdapter
 import android.bluetooth.BluetoothGatt
-import android.bluetooth.BluetoothGattCallback
 import android.bluetooth.BluetoothGattCharacteristic
 import android.bluetooth.BluetoothManager
 import android.bluetooth.BluetoothProfile
@@ -157,14 +156,17 @@ class BleDiagnosticActivity : Activity() {
         }
     }
 
-    private val gattCallback = object : BluetoothGattCallback() {
-        override fun onConnectionStateChange(connection: BluetoothGatt, status: Int, newState: Int) {
+    private val gattCallback = GattCallbackBridge(
+        handler,
+        ::handleConnectionStateChange,
+        ::handleServicesDiscovered,
+        ::recordRead
+    )
+
+        private fun handleConnectionStateChange(connection: BluetoothGatt, status: Int, newState: Int) {
             if (status == BluetoothGatt.GATT_SUCCESS && newState == BluetoothProfile.STATE_CONNECTED) {
-                runOnUiThread {
-                    if (gatt === connection) log("Conectado. Descobrindo serviços GATT...")
-                }
-                runOnUiThread {
-                    if (gatt !== connection || !connectionState.dispatch(BleConnectionState.Event.CONNECTED)) return@runOnUiThread
+                if (gatt === connection) log("Conectado. Descobrindo serviços GATT...")
+                if (gatt === connection && connectionState.dispatch(BleConnectionState.Event.CONNECTED)) {
                     try {
                         if (!connection.discoverServices()) {
                             log("Não foi possível descobrir serviços.")
@@ -186,8 +188,7 @@ class BleDiagnosticActivity : Activity() {
                     }
                 }
             } else {
-                runOnUiThread {
-                    if (gatt === connection) {
+                if (gatt === connection) {
                         clearConnectionTimeout()
                         clearReadTimeout()
                         readRequested = false
@@ -197,19 +198,11 @@ class BleDiagnosticActivity : Activity() {
                         gatt = null
                         connectionState.dispatch(BleConnectionState.Event.CLOSED)
                         log("Conexão encerrada. Código: " + status)
-                    }
                 }
                 closeGatt(connection)
             }
         }
-        override fun onCharacteristicRead(connection: BluetoothGatt, characteristic: BluetoothGattCharacteristic, value: ByteArray, status: Int) {
-            runOnUiThread { recordRead(connection, characteristic, value, status) }
-        }
-        @Suppress("DEPRECATION")
-        override fun onCharacteristicRead(connection: BluetoothGatt, characteristic: BluetoothGattCharacteristic, status: Int) {
-            if (Build.VERSION.SDK_INT < 33) runOnUiThread { recordRead(connection, characteristic, characteristic.value ?: byteArrayOf(), status) }
-        }
-        override fun onServicesDiscovered(connection: BluetoothGatt, status: Int) {
+        private fun handleServicesDiscovered(connection: BluetoothGatt, status: Int) {
             runOnUiThread {
                 if (gatt !== connection) return@runOnUiThread
                 clearConnectionTimeout()
@@ -239,7 +232,6 @@ class BleDiagnosticActivity : Activity() {
                 } else finishRead(connection)
             }
         }
-    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -488,7 +480,12 @@ class BleDiagnosticActivity : Activity() {
             log("Busca iniciada.")
             val generation = scanGeneration
             timeouts.start(BleTimeouts.Kind.SCAN, 12_000) { if (scanning && generation == scanGeneration) stopScan() }
-        } catch (_: SecurityException) { log("Permissão BLE insuficiente.") }
+        } catch (_: SecurityException) {
+            scanning = false
+            scannerCallback = null
+            scanButton.isEnabled = true
+            log("Permissão BLE insuficiente.")
+        }
     }
 
     private fun stopScan() {
