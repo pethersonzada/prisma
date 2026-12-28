@@ -603,6 +603,12 @@ class BleDiagnosticActivity : Activity() {
             scanButton.isEnabled = true
             updateReconnectButton()
             log("Permissão BLE insuficiente.")
+        } catch (_: IllegalStateException) {
+            scanning = false
+            scannerCallback = null
+            scanButton.isEnabled = true
+            updateReconnectButton()
+            log("O serviço Bluetooth não conseguiu iniciar a busca. Reinicie o Bluetooth e tente novamente.")
         }
     }
 
