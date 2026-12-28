@@ -32,6 +32,26 @@ class BleConnectionStateTest {
         assertFalse(machine.dispatch(BleConnectionState.Event.SERVICES_READY))
         assertEquals(BleConnectionState.State.DISCONNECTED, machine.state)
     }
+    @Test fun failedDiscoveryCanDisconnectAndReconnect() {
+        val state = BleConnectionState()
+        assertTrue(state.dispatch(BleConnectionState.Event.CONNECT))
+        assertTrue(state.dispatch(BleConnectionState.Event.CONNECTED))
+        assertTrue(state.dispatch(BleConnectionState.Event.DISCONNECT))
+        assertFalse(state.dispatch(BleConnectionState.Event.SERVICES_READY))
+        assertTrue(state.dispatch(BleConnectionState.Event.CLOSED))
+        assertTrue(state.dispatch(BleConnectionState.Event.CONNECT))
+        assertEquals(BleConnectionState.State.CONNECTING, state.state)
+    }
+
+    @Test fun closedDuringReadPreventsLateCompletion() {
+        val state = BleConnectionState()
+        listOf(BleConnectionState.Event.CONNECT, BleConnectionState.Event.CONNECTED,
+            BleConnectionState.Event.SERVICES_READY, BleConnectionState.Event.READ,
+            BleConnectionState.Event.CLOSED).forEach { assertTrue(state.dispatch(it)) }
+        assertFalse(state.dispatch(BleConnectionState.Event.FINISH_READ))
+        assertEquals(BleConnectionState.State.DISCONNECTED, state.state)
+    }
+
     @Test fun rejectsRepeatedClosedEvent() {
         val state = BleConnectionState()
         assertFalse(state.dispatch(BleConnectionState.Event.CLOSED))
