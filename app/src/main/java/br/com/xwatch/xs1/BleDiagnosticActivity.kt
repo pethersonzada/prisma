@@ -64,7 +64,7 @@ class BleDiagnosticActivity : Activity() {
     private var gatt: BluetoothGatt? = null
     private var connectionTimeout: Runnable? = null
     private var readRequested = false
-    private var readIndex = 0
+    private val readSequence = GattReadSequence<BluetoothGattCharacteristic>()
     private var readQueue = emptyList<BluetoothGattCharacteristic>()
     private var readTimeout: Runnable? = null
     private lateinit var readButton: Button
@@ -78,6 +78,7 @@ class BleDiagnosticActivity : Activity() {
     private fun finishRead(connection: BluetoothGatt) {
         clearReadTimeout()
         readRequested = false
+        readSequence.cancel()
         readQueue = emptyList()
         readButton.isEnabled = false
         if (!connectionState.dispatch(BleConnectionState.Event.FINISH_READ))
@@ -87,12 +88,11 @@ class BleDiagnosticActivity : Activity() {
     private fun readNext(connection: BluetoothGatt) {
         if (gatt !== connection || !readRequested) return
         clearReadTimeout()
-        if (readIndex >= readQueue.size) { log("Leitura padronizada concluída."); finishRead(connection); return }
-        val characteristic = readQueue[readIndex]
+        val characteristic = readSequence.current ?: run { log("Leitura padronizada concluída."); finishRead(connection); return }
         val shortId = characteristic.uuid.toString().substring(4, 8)
         try {
             if (!connection.readCharacteristic(characteristic)) {
-                log("Leitura $shortId não iniciada."); readIndex++; readNext(connection); return
+                log("Leitura $shortId não iniciada."); readSequence.advance(); readNext(connection); return
             }
             val timeout = Runnable { log("Tempo limite na leitura $shortId."); finishRead(connection) }
             readTimeout = timeout
@@ -100,12 +100,12 @@ class BleDiagnosticActivity : Activity() {
         } catch (_: SecurityException) { log("Permissão revogada durante leitura."); finishRead(connection) }
     }
     private fun recordRead(connection: BluetoothGatt, characteristic: BluetoothGattCharacteristic, value: ByteArray, status: Int) {
-        if (gatt !== connection || !readRequested || readIndex >= readQueue.size || readQueue[readIndex] !== characteristic) return
+        if (gatt !== connection || !readRequested || readSequence.current !== characteristic) return
         clearReadTimeout()
         val id = characteristic.uuid.toString().substring(4, 8).lowercase()
         if (status != BluetoothGatt.GATT_SUCCESS) log("Leitura $id falhou: código $status")
         else StandardGattDecoder.decode(id, value)?.let { log(it) }
-        readIndex++
+        readSequence.advance()
         readNext(connection)
     }
 
@@ -196,6 +196,7 @@ class BleDiagnosticActivity : Activity() {
                         clearConnectionTimeout()
                         clearReadTimeout()
                         readRequested = false
+                        readSequence.cancel()
                         readQueue = emptyList()
                         readButton.isEnabled = false
                         gatt = null
@@ -297,7 +298,7 @@ class BleDiagnosticActivity : Activity() {
                 if (readQueue.isEmpty()) return@setOnClickListener
                 if (!connectionState.dispatch(BleConnectionState.Event.READ)) return@setOnClickListener
                 readRequested = true
-                readIndex = 0
+                readSequence.start(readQueue)
                 isEnabled = false
                 log("Leitura autorizada apenas para características padronizadas.")
                 readNext(connection)
@@ -467,6 +468,7 @@ class BleDiagnosticActivity : Activity() {
         clearConnectionTimeout()
         clearReadTimeout()
         readRequested = false
+        readSequence.cancel()
         readQueue = emptyList()
         readButton.isEnabled = false
         val connection = gatt ?: return
@@ -487,6 +489,7 @@ class BleDiagnosticActivity : Activity() {
             clearConnectionTimeout()
             clearReadTimeout()
             readRequested = false
+            readSequence.cancel()
             readButton.isEnabled = false
             gatt?.disconnect()
             closeGatt(gatt)
