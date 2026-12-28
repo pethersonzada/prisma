@@ -5,6 +5,7 @@ class BleTimeouts(private val schedule: (Runnable, Long) -> Unit, private val re
     enum class Kind { SCAN, CONNECTION, READ }
     private val pending = mutableMapOf<Kind, Runnable>()
     fun start(kind: Kind, delayMillis: Long, action: () -> Unit) {
+        require(delayMillis >= 0) { "Prazo de timeout inválido" }
         cancel(kind)
         lateinit var task: Runnable
         task = Runnable {
