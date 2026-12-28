@@ -54,7 +54,8 @@ class MainActivity : Activity() {
         val beta = RadioButton(this).apply { text = "Experimental"; id = 102 }
         channels.addView(stable)
         channels.addView(beta)
-        channels.check(102)
+        val preferences = getSharedPreferences("atualizacoes", MODE_PRIVATE)
+        channels.check(if (preferences.getBoolean("experimental", BuildConfig.VERSION_NAME.contains("-beta."))) 102 else 101)
         val result = TextView(this).apply {
             text = "Nenhuma consulta realizada."
             textSize = 14f
@@ -67,7 +68,8 @@ class MainActivity : Activity() {
         styleButton(check, true)
         styleButton(download)
 
-        channels.setOnCheckedChangeListener { _, _ ->
+        channels.setOnCheckedChangeListener { _, checkedId ->
+            preferences.edit().putBoolean("experimental", checkedId == 102).apply()
             selectedRelease = null
             download.isEnabled = false
             result.text = "Verifique as atualizações do canal selecionado."
@@ -82,6 +84,10 @@ class MainActivity : Activity() {
                 try {
                     val release = AppUpdater.latest(experimental)
                     runOnUiThread {
+                        if ((channels.checkedRadioButtonId == 102) != experimental) {
+                            check.isEnabled = true
+                            return@runOnUiThread
+                        }
                         selectedRelease = release
                         val newer = release != null && AppUpdater.isNewer(release.tag)
                         download.isEnabled = newer
@@ -110,8 +116,12 @@ class MainActivity : Activity() {
                         runOnUiThread { result.text = "Download: $current / $total bytes" }
                     }
                     runOnUiThread {
-                        result.text = "Download validado. Confirme a instalação no Android."
-                        AppUpdater.install(this, uri)
+                        try {
+                            AppUpdater.install(this, uri)
+                            result.text = "Download validado. Confirme a instalação no Android."
+                        } catch (e: Exception) {
+                            result.text = "Não foi possível iniciar a instalação: ${e.message}"
+                        }
                         download.isEnabled = true
                     }
                 } catch (e: Exception) {
