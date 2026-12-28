@@ -84,7 +84,14 @@ class BleDiagnosticActivity : Activity() {
         readButton.isEnabled = false
         if (!connectionState.dispatch(BleConnectionState.Event.FINISH_READ))
             connectionState.dispatch(BleConnectionState.Event.DISCONNECT)
-        try { connection.disconnect() } catch (_: SecurityException) { closeGatt(connection); gatt = null; connectionState.dispatch(BleConnectionState.Event.CLOSED) }
+        try { connection.disconnect() } catch (_: SecurityException) {
+            if (gatt === connection) {
+                gatt = null
+                connectionState.dispatch(BleConnectionState.Event.CLOSED)
+                updateReconnectButton()
+            }
+            closeGatt(connection)
+        }
     }
     private fun readNext(connection: BluetoothGatt) {
         if (gatt !== connection || !readRequested) return
