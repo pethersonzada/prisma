@@ -62,6 +62,8 @@ class BleDiagnosticActivity : Activity() {
     private var scanGeneration = 0
     private val connectionState = BleConnectionState()
     private var gatt: BluetoothGatt? = null
+    private val reconnectPolicy = ManualReconnectPolicy()
+    private lateinit var reconnectButton: Button
     private var readRequested = false
     private val readSequence = GattReadSequence<BluetoothGattCharacteristic>()
     private var readQueue = emptyList<BluetoothGattCharacteristic>()
@@ -198,6 +200,7 @@ class BleDiagnosticActivity : Activity() {
                         gatt = null
                         connectionState.dispatch(BleConnectionState.Event.CLOSED)
                         log("Conexão encerrada. Código: " + status)
+                        updateReconnectButton()
                 }
                 closeGatt(connection)
             }
@@ -276,6 +279,20 @@ class BleDiagnosticActivity : Activity() {
             styleButton(this)
             setOnClickListener { disconnectCurrent() }
         })
+        addSpace(10)
+        reconnectButton = Button(this).apply {
+            text = "Reconectar manualmente"
+            isEnabled = false
+            setOnClickListener {
+                val address = reconnectPolicy.address() ?: return@setOnClickListener
+                if (!reconnectPolicy.available(scanning,
+                        connectionState.state == BleConnectionState.State.DISCONNECTED,
+                        found.containsKey(address))) return@setOnClickListener
+                inspect(address)
+            }
+            styleButton(this)
+        }
+        root.addView(reconnectButton)
         addSpace(10)
         readButton = Button(this).apply {
             text = "Ler nome, aparência e bateria"
@@ -476,6 +493,7 @@ class BleDiagnosticActivity : Activity() {
             scannerCallback = callback
             scanner.startScan(callback)
             scanning = true
+            updateReconnectButton()
             scanButton.isEnabled = false
             log("Busca iniciada.")
             val generation = scanGeneration
@@ -484,7 +502,17 @@ class BleDiagnosticActivity : Activity() {
             scanning = false
             scannerCallback = null
             scanButton.isEnabled = true
+            updateReconnectButton()
             log("Permissão BLE insuficiente.")
+        }
+    }
+
+    private fun updateReconnectButton() {
+        if (::reconnectButton.isInitialized) {
+            val address = reconnectPolicy.address()
+            reconnectButton.isEnabled = reconnectPolicy.available(scanning,
+                connectionState.state == BleConnectionState.State.DISCONNECTED,
+                address != null && found.containsKey(address))
         }
     }
 
@@ -499,9 +527,12 @@ class BleDiagnosticActivity : Activity() {
         try { if (callback != null) adapter?.bluetoothLeScanner?.stopScan(callback) }
         catch (_: SecurityException) { log("Permissão BLE revogada.") }
         log("Busca encerrada.")
+        updateReconnectButton()
     }
 
     private fun disconnectCurrent() {
+        reconnectPolicy.userDisconnected()
+        updateReconnectButton()
         clearConnectionTimeout()
         clearReadTimeout()
         readRequested = false
@@ -516,9 +547,12 @@ class BleDiagnosticActivity : Activity() {
         } finally { closeGatt(connection) }
         connectionState.dispatch(BleConnectionState.Event.CLOSED)
         log("Conexão encerrada pelo usuário.")
+        updateReconnectButton()
     }
 
     private fun inspect(address: String) {
+        reconnectPolicy.selected(address)
+        updateReconnectButton()
         if (!permitted()) { requestPermissions(requiredPermissions(), 120); return }
         val device = found[address] ?: return
         stopScan()
@@ -542,9 +576,11 @@ class BleDiagnosticActivity : Activity() {
             log("Estado de vínculo: $bond. Conexão GATT não confirma autenticação do aplicativo.")
             val connection = GattTransport.connect(this, device, gattCallback)
             gatt = connection
+            updateReconnectButton()
             if (connection == null) {
                 connectionState.dispatch(BleConnectionState.Event.CLOSED)
                 log("Não foi possível iniciar a conexão GATT.")
+                updateReconnectButton()
                 return
             }
             timeouts.start(BleTimeouts.Kind.CONNECTION, 20_000) {
@@ -553,6 +589,7 @@ class BleDiagnosticActivity : Activity() {
                     gatt = null
                     connectionState.dispatch(BleConnectionState.Event.CLOSED)
                     try { connection.disconnect(); closeGatt(connection) } catch (_: SecurityException) { closeGatt(connection) }
+                    updateReconnectButton()
                 }
             }
         } catch (_: SecurityException) {
@@ -560,6 +597,7 @@ class BleDiagnosticActivity : Activity() {
             gatt = null
             connectionState.dispatch(BleConnectionState.Event.CLOSED)
             log("Permissão de conexão insuficiente.")
+            updateReconnectButton()
         }
     }
 
