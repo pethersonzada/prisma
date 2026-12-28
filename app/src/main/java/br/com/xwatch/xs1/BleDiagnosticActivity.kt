@@ -29,6 +29,12 @@ class BleDiagnosticActivity : Activity() {
     private lateinit var scanButton: Button
     private var scanning = false
     private var gatt: BluetoothGatt? = null
+    private var connectionTimeout: Runnable? = null
+
+    private fun clearConnectionTimeout() {
+        connectionTimeout?.let { handler.removeCallbacks(it) }
+        connectionTimeout = null
+    }
     private val adapter get() = (getSystemService(BLUETOOTH_SERVICE) as BluetoothManager).adapter
 
     private fun log(message: String) {
@@ -59,19 +65,27 @@ class BleDiagnosticActivity : Activity() {
     private val gattCallback = object : BluetoothGattCallback() {
         override fun onConnectionStateChange(connection: BluetoothGatt, status: Int, newState: Int) {
             if (status == BluetoothGatt.GATT_SUCCESS && newState == BluetoothProfile.STATE_CONNECTED) {
+                runOnUiThread { log("Conectado. Descobrindo serviços GATT...") }
                 try {
                     if (!connection.discoverServices()) runOnUiThread { log("Não foi possível descobrir serviços.") }
                 } catch (_: SecurityException) {
                     runOnUiThread { log("Permissão de conexão revogada.") }
                 }
             } else {
-                runOnUiThread { log("Conexão encerrada. Código: " + status) }
+                runOnUiThread {
+                    if (gatt === connection) {
+                        clearConnectionTimeout()
+                        gatt = null
+                        log("Conexão encerrada. Código: " + status)
+                    }
+                }
                 connection.close()
-                if (gatt === connection) gatt = null
             }
         }
         override fun onServicesDiscovered(connection: BluetoothGatt, status: Int) {
             runOnUiThread {
+                if (gatt !== connection) return@runOnUiThread
+                clearConnectionTimeout()
                 if (status == BluetoothGatt.GATT_SUCCESS) {
                     log("Serviços GATT: " + connection.services.size)
                     connection.services.forEach { service ->
@@ -164,10 +178,25 @@ class BleDiagnosticActivity : Activity() {
         val device = found[address] ?: return
         stopScan()
         try {
+            clearConnectionTimeout()
             gatt?.disconnect()
             gatt?.close()
             log("Conectando para descobrir serviços: " + address)
-            gatt = device.connectGatt(this, false, gattCallback, BluetoothDevice.TRANSPORT_LE)
+            val connection = device.connectGatt(this, false, gattCallback, BluetoothDevice.TRANSPORT_LE)
+            gatt = connection
+            if (connection == null) {
+                log("Não foi possível iniciar a conexão GATT.")
+                return
+            }
+            val timeout = Runnable {
+                if (gatt === connection) {
+                    log("Tempo limite de 20 segundos. Serviços não confirmados.")
+                    gatt = null
+                    try { connection.disconnect(); connection.close() } catch (_: SecurityException) { connection.close() }
+                }
+            }
+            connectionTimeout = timeout
+            handler.postDelayed(timeout, 20_000)
         } catch (_: SecurityException) { log("Permissão de conexão insuficiente.") }
     }
 
@@ -180,6 +209,7 @@ class BleDiagnosticActivity : Activity() {
 
     override fun onDestroy() {
         stopScan()
+        clearConnectionTimeout()
         handler.removeCallbacksAndMessages(null)
         try { gatt?.disconnect(); gatt?.close() } catch (_: SecurityException) {}
         super.onDestroy()
