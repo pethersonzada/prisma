@@ -111,7 +111,8 @@ class BleDiagnosticActivity : Activity() {
                         log("Serviço: " + service.uuid.toString() + " | " + GattServiceClassifier.describe(service.uuid))
                         service.characteristics.forEach { characteristic ->
                             log("  Característica: " + characteristic.uuid.toString() +
-                                " | propriedades: 0x" + characteristic.properties.toString(16))
+                                " | propriedades: 0x" + characteristic.properties.toString(16) +
+                                " (" + GattPropertyFormatter.describe(characteristic.properties) + ")")
                         }
                     }
                     log("Apenas metadados. Nenhuma leitura de valor ou escrita realizada.")
