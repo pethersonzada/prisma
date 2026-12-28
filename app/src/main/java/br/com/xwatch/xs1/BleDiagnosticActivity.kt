@@ -104,7 +104,8 @@ class BleDiagnosticActivity : Activity() {
                 val address = result.device.address
                 if (!found.containsKey(address)) {
                     found[address] = result.device
-                    val name = result.scanRecord?.deviceName ?: "Sem nome"
+                    val name = (result.scanRecord?.deviceName ?: "Sem nome")
+                        .take(64).replace(Regex("[\\p{Cntrl}]"), "?")
                     log("Encontrado: " + name + " | " + address + " | RSSI " + result.rssi)
                     devices.addView(Button(this@BleDiagnosticActivity).apply {
                         text = "Inspecionar " + name + " (" + address + ")"

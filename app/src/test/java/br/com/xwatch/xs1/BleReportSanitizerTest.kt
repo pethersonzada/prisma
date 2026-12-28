@@ -18,6 +18,15 @@ class BleReportSanitizerTest {
         assertEquals("Serviço: " + uuid, BleReportSanitizer.sanitize("Serviço: " + uuid))
     }
 
+    @Test fun hidesNamesFromScanAndGap() {
+        val report = "Encontrado: Relógio do Miguel | AA:BB:CC:DD:EE:FF | RSSI -42\nNome GAP: Miguel"
+        val result = BleReportSanitizer.sanitize(report)
+        assertFalse(result.contains("Miguel"))
+        assertTrue(result.contains("Encontrado: [NOME OCULTO] |"))
+        assertTrue(result.contains("Nome GAP: [NOME OCULTO]"))
+        assertTrue(result.contains("RSSI -42"))
+    }
+
     @Test fun hidesMoreThanOneAddress() {
         val result = BleReportSanitizer.sanitize("00:11:22:33:44:55 e AA:BB:CC:DD:EE:FF")
         assertEquals("[ENDEREÇO BLE OCULTO] e [ENDEREÇO BLE OCULTO]", result)
