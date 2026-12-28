@@ -31,7 +31,6 @@ import java.io.File
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
-import java.util.UUID
 import java.util.Date
 import java.util.Locale
 import java.text.SimpleDateFormat
@@ -69,11 +68,7 @@ class BleDiagnosticActivity : Activity() {
     private var readQueue = emptyList<BluetoothGattCharacteristic>()
     private var readTimeout: Runnable? = null
     private lateinit var readButton: Button
-    private val safeUuids = listOf(
-        UUID.fromString("00001800-0000-1000-8000-00805f9b34fb") to UUID.fromString("00002a00-0000-1000-8000-00805f9b34fb"),
-        UUID.fromString("00001800-0000-1000-8000-00805f9b34fb") to UUID.fromString("00002a01-0000-1000-8000-00805f9b34fb"),
-        UUID.fromString("0000180f-0000-1000-8000-00805f9b34fb") to UUID.fromString("00002a19-0000-1000-8000-00805f9b34fb")
-    )
+
 
     private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
     private fun closeGatt(connection: BluetoothGatt?) {
@@ -240,9 +235,9 @@ class BleDiagnosticActivity : Activity() {
                 } else log("Falha ao descobrir serviços: " + status)
                 if (status == BluetoothGatt.GATT_SUCCESS) {
                     readQueue = connection.services.flatMap { it.characteristics }.filter { ch ->
-                        (ch.service.uuid to ch.uuid) in safeUuids &&
-                            ch.properties and BluetoothGattCharacteristic.PROPERTY_READ != 0
-                    }.sortedBy { safeUuids.indexOf(it.service.uuid to it.uuid) }
+                        GattReadPolicy.allows(ch.service.uuid, ch.uuid,
+                            ch.properties and BluetoothGattCharacteristic.PROPERTY_READ != 0)
+                    }.sortedBy { GattReadPolicy.order(it.service.uuid, it.uuid) }
                     readButton.isEnabled = readQueue.isNotEmpty()
                     log("Leituras padronizadas disponíveis: " + readQueue.size + ". Use o botão para autorizar.")
                 } else finishRead(connection)
