@@ -28,6 +28,7 @@ import android.widget.TextView
 import androidx.core.content.FileProvider
 import androidx.core.content.ContextCompat
 import java.io.File
+import org.json.JSONObject
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
@@ -332,6 +333,19 @@ class BleDiagnosticActivity : Activity() {
         })
         addSpace(10)
         root.addView(Button(this).apply {
+            text = "Importar diagnóstico JSON"
+            styleButton(this)
+            setOnClickListener {
+                val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                    addCategory(Intent.CATEGORY_OPENABLE)
+                    type = "application/json"
+                }
+                try { startActivityForResult(intent, 121) }
+                catch (_: Exception) { log("Nenhum aplicativo disponível para escolher o arquivo.") }
+            }
+        })
+        addSpace(10)
+        root.addView(Button(this).apply {
             text = "Retenção do histórico"
             styleButton(this)
             setOnClickListener {
@@ -536,6 +550,34 @@ class BleDiagnosticActivity : Activity() {
             gatt = null
             connectionState.dispatch(BleConnectionState.Event.CLOSED)
             log("Permissão de conexão insuficiente.")
+        }
+    }
+
+    @Deprecated("Compatibilidade com o seletor de documentos")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode != 121 || resultCode != RESULT_OK) return
+        try {
+            val uri = data?.data ?: error("Arquivo não selecionado")
+            val bytes = contentResolver.openInputStream(uri)?.use { input ->
+                val buffer = java.io.ByteArrayOutputStream()
+                val chunk = ByteArray(8192)
+                while (true) {
+                    val count = input.read(chunk)
+                    if (count == -1) break
+                    require(buffer.size() + count <= 250_000) { "Arquivo muito grande" }
+                    buffer.write(chunk, 0, count)
+                }
+                buffer.toByteArray()
+            } ?: error("Arquivo indisponível")
+            val json = JSONObject(bytes.toString(Charsets.UTF_8))
+            require(json.optInt("schema", -1) == 1 && json.opt("report") is String) { "Formato não reconhecido" }
+            val reportText = json.getString("report")
+            require(reportText.isNotBlank() && reportText.length <= 200_000) { "Relatório vazio ou muito grande" }
+            DiagnosticHistory(this).save(reportText)
+            log("Diagnóstico importado e sanitizado. Revise antes de compartilhar.")
+        } catch (_: Exception) {
+            log("Não foi possível importar: arquivo inválido, grande ou indisponível.")
         }
     }
 
