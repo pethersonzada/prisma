@@ -15,4 +15,8 @@ class GattReadPolicyTest {
     @Test fun ordersSafeReadsPredictably() {
         assertTrue(GattReadPolicy.order(uuid("1800"), uuid("2a00")) < GattReadPolicy.order(uuid("180f"), uuid("2a19")))
     }
+    @Test fun approvedListExcludesVendorCharacteristics() {
+        assertEquals(3, GattReadPolicy.approvedCharacteristics().size)
+        assertFalse(GattReadPolicy.approvedCharacteristics().any { it.first == uuid("0af0") })
+    }
 }

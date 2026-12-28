@@ -16,7 +16,7 @@ class BleConnectionState {
             Event.READ -> if (state == State.READY) State.READING else null
             Event.FINISH_READ -> if (state == State.READING) State.DISCONNECTING else null
             Event.DISCONNECT -> if (state != State.DISCONNECTED) State.DISCONNECTING else null
-            Event.CLOSED -> State.DISCONNECTED
+            Event.CLOSED -> if (state != State.DISCONNECTED) State.DISCONNECTED else null
         } ?: return false
         state = next
         return true

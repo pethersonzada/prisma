@@ -30,4 +30,14 @@ class BleTimeoutsTest {
         scheduled.forEach { it.run() }
         assertEquals(10, count)
     }
+    @Test fun negativeDeadlineDoesNotReplaceExistingCallback() {
+        val scheduled = mutableListOf<Runnable>()
+        val timers = BleTimeouts({ task, _ -> scheduled.add(task) }, { })
+        var invoked = false
+        timers.start(BleTimeouts.Kind.READ, 10) { invoked = true }
+        try { timers.start(BleTimeouts.Kind.READ, -1) { } ; fail("Prazo negativo aceito") }
+        catch (_: IllegalArgumentException) { }
+        scheduled.single().run()
+        assertTrue(invoked)
+    }
 }

@@ -18,4 +18,7 @@ class StandardGattDecoderTest {
         assertEquals("Nome GAP: XS?1", StandardGattDecoder.decode("2a00", "XS\n1".toByteArray()))
         assertNull(StandardGattDecoder.decode("0af7", byteArrayOf(1)))
     }
+    @Test fun rejectsEmptyGapName() {
+        assertEquals("Nome GAP: resposta inválida", StandardGattDecoder.decode("2a00", byteArrayOf()))
+    }
 }

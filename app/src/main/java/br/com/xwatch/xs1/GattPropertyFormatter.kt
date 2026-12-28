@@ -18,6 +18,8 @@ object GattPropertyFormatter {
 
     fun describe(flags: Int): String {
         val names = properties.filter { (bit, _) -> flags and bit != 0 }.map { it.second }
-        return if (names.isEmpty()) "Nenhuma propriedade reconhecida" else names.joinToString(", ")
+        val unknown = flags and 0xff.inv()
+        val result = if (names.isEmpty()) "Nenhuma propriedade reconhecida" else names.joinToString(", ")
+        return if (unknown == 0) result else "$result, bits desconhecidos: 0x${unknown.toUInt().toString(16)}"
     }
 }

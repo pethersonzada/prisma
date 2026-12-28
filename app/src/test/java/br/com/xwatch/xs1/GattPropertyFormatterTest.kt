@@ -15,4 +15,7 @@ class GattPropertyFormatterTest {
     @Test fun handlesUnknownFlags() {
         assertEquals("Nenhuma propriedade reconhecida", GattPropertyFormatter.describe(0))
     }
+    @Test fun preservesUnknownBitsInDiagnosticDescription() {
+        assertEquals("READ, bits desconhecidos: 0x100", GattPropertyFormatter.describe(0x102))
+    }
 }
