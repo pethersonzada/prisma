@@ -32,5 +32,6 @@ class DiagnosticHistory(context: Context) {
 
 data class DiagnosticSession(val time: Long, val report: String, val version: String) {
     fun json(): String = JSONObject().put("schema", 1).put("timestamp_ms", time)
-        .put("app_version", version).put("report", report).toString(2)
+        .put("app_version", version).put("services", JSONArray(GattReportComparison.services(report).sorted()))
+        .put("report", report).toString(2)
 }

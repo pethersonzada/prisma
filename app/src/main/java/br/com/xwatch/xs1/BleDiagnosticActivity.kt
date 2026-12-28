@@ -21,6 +21,8 @@ import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
+import androidx.core.content.FileProvider
+import java.io.File
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
@@ -369,10 +371,20 @@ class BleDiagnosticActivity : Activity() {
     }
 
     private fun shareSession(type: String, text: String) {
-        startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).apply {
-            this.type = type
-            putExtra(Intent.EXTRA_TEXT, text)
-        }, "Compartilhar diagnóstico"))
+        try {
+            val suffix = if (type == "application/json") "json" else "txt"
+            val file = File(cacheDir, "diagnostico-xs1.$suffix")
+            file.writeText(text, Charsets.UTF_8)
+            val uri = FileProvider.getUriForFile(this, "${BuildConfig.APPLICATION_ID}.provider", file)
+            startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).apply {
+                this.type = type
+                putExtra(Intent.EXTRA_STREAM, uri)
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }, "Compartilhar diagnóstico"))
+        } catch (_: Exception) {
+            AlertDialog.Builder(this).setMessage("Não foi possível preparar o arquivo para compartilhamento.")
+                .setPositiveButton("OK", null).show()
+        }
     }
 
     private fun requiredPermissions(): Array<String> =
