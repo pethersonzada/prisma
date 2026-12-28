@@ -409,8 +409,22 @@ class BleDiagnosticActivity : Activity() {
         AlertDialog.Builder(this).setTitle("Sessão salva")
             .setMessage(session.report)
             .setPositiveButton("Compartilhar TXT") { _, _ -> shareSession("text/plain", session.report) }
-            .setNeutralButton("Compartilhar JSON") { _, _ -> shareSession("application/json", session.json()) }
-            .setNegativeButton("Comparar com sessão atual") { _, _ -> compareWithCurrent(session) }.show()
+            .setNeutralButton("Mais ações") { _, _ ->
+                AlertDialog.Builder(this).setTitle("Ações da sessão")
+                    .setItems(arrayOf("Compartilhar JSON", "Comparar com sessão atual", "Excluir esta sessão")) { _, option ->
+                        when (option) {
+                            0 -> shareSession("application/json", session.json())
+                            1 -> compareWithCurrent(session)
+                            2 -> AlertDialog.Builder(this)
+                                .setMessage("Excluir apenas esta sessão salva?")
+                                .setNegativeButton("Cancelar", null)
+                                .setPositiveButton("Excluir") { _, _ ->
+                                    DiagnosticHistory(this).delete(session)
+                                }.show()
+                        }
+                    }.show()
+            }
+            .setNegativeButton("Fechar", null).show()
     }
 
     private fun compareWithCurrent(session: DiagnosticSession) {
