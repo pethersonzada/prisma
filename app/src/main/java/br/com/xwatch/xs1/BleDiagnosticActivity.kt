@@ -37,6 +37,7 @@ import java.text.SimpleDateFormat
 
 class BleDiagnosticActivity : Activity() {
     private val handler = Handler(Looper.getMainLooper())
+    private val timeouts = BleTimeouts({ task, delay -> handler.postDelayed(task, delay) }, { handler.removeCallbacks(it) })
     private val found = linkedMapOf<String, BluetoothDevice>()
     private val foundNames = mutableMapOf<String, String>()
     private val foundButtons = mutableMapOf<String, Button>()
@@ -59,14 +60,11 @@ class BleDiagnosticActivity : Activity() {
         }
     }
     private var scanGeneration = 0
-    private var scanTimeout: Runnable? = null
     private val connectionState = BleConnectionState()
     private var gatt: BluetoothGatt? = null
-    private var connectionTimeout: Runnable? = null
     private var readRequested = false
     private val readSequence = GattReadSequence<BluetoothGattCharacteristic>()
     private var readQueue = emptyList<BluetoothGattCharacteristic>()
-    private var readTimeout: Runnable? = null
     private lateinit var readButton: Button
 
 
@@ -74,7 +72,7 @@ class BleDiagnosticActivity : Activity() {
     private fun closeGatt(connection: BluetoothGatt?) {
         GattTransport.close(connection)
     }
-    private fun clearReadTimeout() { readTimeout?.let { handler.removeCallbacks(it) }; readTimeout = null }
+    private fun clearReadTimeout() { timeouts.cancel(BleTimeouts.Kind.READ) }
     private fun finishRead(connection: BluetoothGatt) {
         clearReadTimeout()
         readRequested = false
@@ -94,9 +92,7 @@ class BleDiagnosticActivity : Activity() {
             if (!connection.readCharacteristic(characteristic)) {
                 log("Leitura $shortId não iniciada."); readSequence.advance(); readNext(connection); return
             }
-            val timeout = Runnable { log("Tempo limite na leitura $shortId."); finishRead(connection) }
-            readTimeout = timeout
-            handler.postDelayed(timeout, 8_000)
+            timeouts.start(BleTimeouts.Kind.READ, 8_000) { log("Tempo limite na leitura $shortId."); finishRead(connection) }
         } catch (_: SecurityException) { log("Permissão revogada durante leitura."); finishRead(connection) }
     }
     private fun recordRead(connection: BluetoothGatt, characteristic: BluetoothGattCharacteristic, value: ByteArray, status: Int) {
@@ -110,8 +106,7 @@ class BleDiagnosticActivity : Activity() {
     }
 
     private fun clearConnectionTimeout() {
-        connectionTimeout?.let { handler.removeCallbacks(it) }
-        connectionTimeout = null
+        timeouts.cancel(BleTimeouts.Kind.CONNECTION)
     }
     private val adapter get() = (getSystemService(BLUETOOTH_SERVICE) as BluetoothManager).adapter
 
@@ -444,15 +439,12 @@ class BleDiagnosticActivity : Activity() {
             scanButton.isEnabled = false
             log("Busca iniciada.")
             val generation = scanGeneration
-            val timeout = Runnable { if (scanning && generation == scanGeneration) stopScan() }
-            scanTimeout = timeout
-            handler.postDelayed(timeout, 12_000)
+            timeouts.start(BleTimeouts.Kind.SCAN, 12_000) { if (scanning && generation == scanGeneration) stopScan() }
         } catch (_: SecurityException) { log("Permissão BLE insuficiente.") }
     }
 
     private fun stopScan() {
-        scanTimeout?.let { handler.removeCallbacks(it) }
-        scanTimeout = null
+        timeouts.cancel(BleTimeouts.Kind.SCAN)
         if (!scanning) return
         scanning = false
         scanGeneration++
@@ -510,7 +502,7 @@ class BleDiagnosticActivity : Activity() {
                 log("Não foi possível iniciar a conexão GATT.")
                 return
             }
-            val timeout = Runnable {
+            timeouts.start(BleTimeouts.Kind.CONNECTION, 20_000) {
                 if (gatt === connection) {
                     log("Tempo limite de 20 segundos. Serviços não confirmados.")
                     gatt = null
@@ -518,8 +510,6 @@ class BleDiagnosticActivity : Activity() {
                     try { connection.disconnect(); closeGatt(connection) } catch (_: SecurityException) { closeGatt(connection) }
                 }
             }
-            connectionTimeout = timeout
-            handler.postDelayed(timeout, 20_000)
         } catch (_: SecurityException) {
             closeGatt(gatt)
             gatt = null
@@ -540,7 +530,7 @@ class BleDiagnosticActivity : Activity() {
         stopScan()
         clearConnectionTimeout()
         clearReadTimeout()
-        handler.removeCallbacksAndMessages(null)
+        timeouts.cancelAll()
         val connection = gatt
         gatt = null
         connectionState.dispatch(BleConnectionState.Event.CLOSED)
