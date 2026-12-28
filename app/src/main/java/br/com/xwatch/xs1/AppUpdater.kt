@@ -38,7 +38,7 @@ object AppUpdater {
     }
 
     private fun version(tag: String): Version? {
-        val match = Regex("""^v(\\d+)\\.(\\d+)\\.(\\d+)(?:-beta\\.(\\d+))?$""").matchEntire(tag) ?: return null
+        val match = Regex("""^v(\d+)\.(\d+)\.(\d+)(?:-beta\.(\d+))?$""").matchEntire(tag) ?: return null
         val major = match.groupValues[1].toIntOrNull() ?: return null
         val minor = match.groupValues[2].toIntOrNull() ?: return null
         val patch = match.groupValues[3].toIntOrNull() ?: return null
