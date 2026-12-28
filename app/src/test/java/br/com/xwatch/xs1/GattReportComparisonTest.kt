@@ -16,4 +16,7 @@ class GattReportComparisonTest {
     @Test fun doesNotInterpretOtherUuidsAsServices() {
         assertEquals(emptySet<String>(), GattReportComparison.services("Característica: $gap | READ"))
     }
+    @Test fun recognizesIndentedServiceLines() {
+        assertEquals(setOf(battery), GattReportComparison.services("  Serviço: $battery | Battery"))
+    }
 }
