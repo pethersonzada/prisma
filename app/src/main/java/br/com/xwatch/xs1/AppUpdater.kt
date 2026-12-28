@@ -16,12 +16,11 @@ data class AppRelease(val tag: String, val notes: String, val assetId: Long, val
 object AppUpdater {
     private const val API = "https://api.github.com/repos/pethersonzada/xwatch-xs1"
 
-    private fun request(url: String, token: String, accept: String): HttpURLConnection =
+    private fun request(url: String, accept: String): HttpURLConnection =
         (URL(url).openConnection() as HttpURLConnection).apply {
             connectTimeout = 15000
             readTimeout = 30000
             instanceFollowRedirects = true
-            setRequestProperty("Authorization", "Bearer $token")
             setRequestProperty("Accept", accept)
             setRequestProperty("X-GitHub-Api-Version", "2022-11-28")
         }
@@ -31,8 +30,8 @@ object AppUpdater {
         return (1..4).map { match.groupValues[it].toIntOrNull() ?: if (it == 4) Int.MAX_VALUE else 0 }
     }
 
-    fun latest(token: String, experimental: Boolean): AppRelease? {
-        val conn = request("$API/releases?per_page=100", token, "application/vnd.github+json")
+    fun latest(experimental: Boolean): AppRelease? {
+        val conn = request("$API/releases?per_page=100", "application/vnd.github+json")
         val body = try {
             if (conn.responseCode != 200) error("GitHub retornou HTTP ${conn.responseCode}")
             conn.inputStream.bufferedReader().use { it.readText() }
@@ -65,13 +64,13 @@ object AppUpdater {
         }?.let { it > 0 } ?: false
     }
 
-    fun download(context: Context, token: String, release: AppRelease, progress: (Long, Long) -> Unit): Uri {
+    fun download(context: Context, release: AppRelease, progress: (Long, Long) -> Unit): Uri {
         val expected = release.digest.removePrefix("sha256:").lowercase()
         require(release.digest.startsWith("sha256:") && expected.matches(Regex("[a-f0-9]{64}"))) {
             "Release sem checksum SHA-256 verificável"
         }
         val target = File(context.cacheDir, "atualizacao-xs1.apk")
-        val initial = request("$API/releases/assets/${release.assetId}", token, "application/octet-stream")
+        val initial = request("$API/releases/assets/${release.assetId}", "application/octet-stream")
         initial.instanceFollowRedirects = false
         val status = initial.responseCode
         val conn = if (status in 300..399) {
