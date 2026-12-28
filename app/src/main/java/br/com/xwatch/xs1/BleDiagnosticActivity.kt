@@ -292,7 +292,7 @@ class BleDiagnosticActivity : Activity() {
             setTextIsSelectable(true)
         }
         root.addView(output)
-        setContentView(ScrollView(this).apply { addView(root) })
+        setContentView(ScrollView(this).apply { addView(root); applySystemBarInsets() })
     }
 
     private fun requiredPermissions(): Array<String> =

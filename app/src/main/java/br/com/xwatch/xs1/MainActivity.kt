@@ -178,7 +178,7 @@ class MainActivity : Activity() {
         layout.addView(download)
         space(14)
         layout.addView(result)
-        setContentView(ScrollView(this).apply { addView(layout) })
+        setContentView(ScrollView(this).apply { addView(layout); applySystemBarInsets() })
         check.performClick()
     }
 
