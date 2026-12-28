@@ -109,6 +109,9 @@ class MainActivity : Activity() {
         download.setOnClickListener {
             val release = selectedRelease ?: return@setOnClickListener
             download.isEnabled = false
+            check.isEnabled = false
+            stable.isEnabled = false
+            beta.isEnabled = false
             result.text = "Baixando e verificando integridade..."
             executor.execute {
                 try {
@@ -123,11 +126,17 @@ class MainActivity : Activity() {
                             result.text = "Não foi possível iniciar a instalação: ${e.message}"
                         }
                         download.isEnabled = true
+                        check.isEnabled = true
+                        stable.isEnabled = true
+                        beta.isEnabled = true
                     }
                 } catch (e: Exception) {
                     runOnUiThread {
                         result.text = "Atualização interrompida: ${e.message}"
                         download.isEnabled = true
+                        check.isEnabled = true
+                        stable.isEnabled = true
+                        beta.isEnabled = true
                     }
                 }
             }
