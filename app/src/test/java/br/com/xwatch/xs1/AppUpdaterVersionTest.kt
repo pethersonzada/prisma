@@ -48,5 +48,7 @@ class AppUpdaterVersionTest {
         assertFalse(AppUpdater.isAllowedDownloadUrl(URL("https://githubusercontent.com.evil.example/file")))
         assertFalse(AppUpdater.isAllowedDownloadUrl(URL("https://github.com:8443/file")))
         assertFalse(AppUpdater.isAllowedDownloadUrl(URL("https://user@github.com/file")))
+        assertFalse(AppUpdater.isAllowedDownloadUrl(URL("https://evil.githubusercontent.com/file")))
+        assertTrue(AppUpdater.isAllowedDownloadUrl(URL("https://release-assets.githubusercontent.com/file")))
     }
 }
