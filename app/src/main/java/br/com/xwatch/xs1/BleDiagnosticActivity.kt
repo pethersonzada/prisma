@@ -569,6 +569,10 @@ class BleDiagnosticActivity : Activity() {
     }
 
     private fun startScan() {
+        if (connectionState.state != BleConnectionState.State.DISCONNECTED) {
+            log("Desconecte o relógio antes de iniciar outra busca.")
+            return
+        }
         if (!permitted()) {
             pendingBleAction.request(PendingBleAction.Action.Scan)
             requestPermissions(requiredPermissions(), 120)
@@ -666,7 +670,11 @@ class BleDiagnosticActivity : Activity() {
             closeGatt(gatt)
             gatt = null
             transition(BleConnectionState.Event.CLOSED)
-            check(transition(BleConnectionState.Event.CONNECT))
+            if (!transition(BleConnectionState.Event.CONNECT)) {
+                log("Conexão indisponível no estado atual. Desconecte e tente novamente.")
+                updateReconnectButton()
+                return
+            }
             log("Conectando para descobrir serviços: " + address)
             val bond = when (device.bondState) {
                 BluetoothDevice.BOND_BONDED -> "vinculado ao Android"
