@@ -110,7 +110,7 @@ class BleDiagnosticActivity : Activity() {
         root.addView(Button(this).apply {
             text = "Compartilhar relatório"
             setOnClickListener {
-                val data = "XWatch XS-1 | " + BuildConfig.VERSION_NAME + "\n" +\n                    report.joinToString("\n").replace(Regex("""(?i)\b[0-9a-f]{2}(?::[0-9a-f]{2}){5}\b"""), "[ENDEREÇO BLE OCULTO]")
+                val data = "XWatch XS-1 | " + BuildConfig.VERSION_NAME + "\n" +\n                    BleReportSanitizer.sanitize(report.joinToString("\n"))
                 startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).apply {
                     type = "text/plain"
                     putExtra(Intent.EXTRA_TEXT, data)
