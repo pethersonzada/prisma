@@ -264,10 +264,9 @@ class BleDiagnosticActivity : Activity() {
                         }
                     }
                     val vendorServices = connection.services.filter { service ->
-                        service.uuid.toString().substring(4, 8).lowercase() !in
-                            setOf("1800", "1801", "180a", "180f", "1805", "1812", "180d", "181a")
+                        !GattServiceClassifier.isKnownStandard(service.uuid)
                     }
-                    log("Serviços fora do conjunto padrão conhecido: ${vendorServices.size}.")
+                    log("Serviços não classificados como padrões conhecidos: ${vendorServices.size}.")
                     vendorServices.forEach { service ->
                         val readable = service.characteristics.count {
                             it.properties and BluetoothGattCharacteristic.PROPERTY_READ != 0
