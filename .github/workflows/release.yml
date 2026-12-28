@@ -49,6 +49,11 @@ jobs:
           echo "VERSION_CODE=$CODE" >> "$GITHUB_ENV"
       - name: Obter código
         uses: actions/checkout@v4
+      - name: Verificar se a tag já existe
+        run: |
+          set -euo pipefail
+          EXISTING="$(git ls-remote --tags origin "refs/tags/$TAG")"
+          [[ -z "$EXISTING" ]] || { echo "::error::A tag já existe; escolha outra versão."; exit 1; }
       - name: Configurar Java
         uses: actions/setup-java@v4
         with:

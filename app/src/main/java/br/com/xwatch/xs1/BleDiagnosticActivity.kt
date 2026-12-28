@@ -126,7 +126,7 @@ class BleDiagnosticActivity : Activity() {
                     foundNames[address] = name
                     log("Encontrado: " + name + " | " + address + " | RSSI " + result.rssi)
                     val button = Button(this@BleDiagnosticActivity).apply {
-                        text = "Inspecionar " + name + " (" + address + ")"
+                        text = "Inspecionar " + name + " (" + address + ") • RSSI " + result.rssi
                         setOnClickListener { inspect(address) }
                         textSize = 14f
                         isAllCaps = false
@@ -135,9 +135,9 @@ class BleDiagnosticActivity : Activity() {
                     devices.addView(button)
                 } else if (advertisedName != null && advertisedName != foundNames[address]) {
                     foundNames[address] = advertisedName
-                    foundButtons[address]?.text = "Inspecionar " + advertisedName + " (" + address + ")"
                     log("Encontrado: " + advertisedName + " | " + address + " | RSSI " + result.rssi)
                 }
+                foundButtons[address]?.text = "Inspecionar " + foundNames[address] + " (" + address + ") • RSSI " + result.rssi
             }
         }
         override fun onScanFailed(errorCode: Int) {
@@ -207,6 +207,9 @@ class BleDiagnosticActivity : Activity() {
                             log("  Característica: " + characteristic.uuid.toString() +
                                 " | propriedades: 0x" + characteristic.properties.toString(16) +
                                 " (" + GattPropertyFormatter.describe(characteristic.properties) + ")")
+                            characteristic.descriptors.forEach { descriptor ->
+                                log("    Descritor: " + descriptor.uuid.toString())
+                            }
                         }
                     }
                     log("Apenas metadados. Nenhuma leitura de valor ou escrita realizada.")
@@ -458,6 +461,12 @@ class BleDiagnosticActivity : Activity() {
             gatt?.disconnect()
             closeGatt(gatt)
             log("Conectando para descobrir serviços: " + address)
+            val bond = when (device.bondState) {
+                BluetoothDevice.BOND_BONDED -> "vinculado ao Android"
+                BluetoothDevice.BOND_BONDING -> "vínculo em andamento"
+                else -> "sem vínculo Bluetooth"
+            }
+            log("Estado de vínculo: $bond. Conexão GATT não confirma autenticação do aplicativo.")
             val connection = device.connectGatt(this, false, gattCallback, BluetoothDevice.TRANSPORT_LE)
             gatt = connection
             if (connection == null) {
