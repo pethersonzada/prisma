@@ -556,14 +556,14 @@ class BleDiagnosticActivity : Activity() {
     }
 
     private fun inspect(address: String) {
-        reconnectPolicy.selected(address)
-        updateReconnectButton()
         if (!permitted()) {
             pendingBleAction.request(PendingBleAction.Action.Inspect(address))
             requestPermissions(requiredPermissions(), 120)
             return
         }
         val device = found[address] ?: return
+        reconnectPolicy.selected(address)
+        updateReconnectButton()
         stopScan()
         try {
             clearConnectionTimeout()
