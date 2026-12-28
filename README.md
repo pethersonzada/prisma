@@ -12,3 +12,10 @@ Aplicativo Android experimental em Kotlin para investigar o Bluetooth BLE do XWa
 ## Segurança
 
 Não publicar tokens, chaves de assinatura, capturas sensíveis ou firmware proprietário. Releases manuais, sem commits automatizados.
+
+## Diagnóstico e investigação
+
+- [Procedimento de diagnóstico BLE](docs/diagnostico-ble.md)
+- [Plano de investigação de firmware e bootloader](docs/investigacao-firmware.md)
+
+O diagnóstico atual lista serviços e características GATT sem executar escrita. A identificação do SoC e um método de recuperação ainda dependem de evidências do relógio físico. Não iniciar alterações de bootloader nesta fase.
