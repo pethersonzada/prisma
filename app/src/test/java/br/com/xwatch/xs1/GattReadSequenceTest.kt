@@ -14,6 +14,7 @@ class GattReadSequenceTest {
         assertSame(first, queue.current)
         assertTrue(queue.complete(first))
         assertEquals(1, queue.remaining)
+        assertEquals(1, queue.completed)
         assertFalse(queue.complete(first))
         assertTrue(queue.complete(second))
         assertTrue(queue.isFinished)
