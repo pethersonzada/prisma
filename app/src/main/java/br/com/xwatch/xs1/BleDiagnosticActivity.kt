@@ -72,7 +72,7 @@ class BleDiagnosticActivity : Activity() {
 
     private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
     private fun closeGatt(connection: BluetoothGatt?) {
-        try { connection?.close() } catch (_: SecurityException) { /* Permissão revogada. */ }
+        GattTransport.close(connection)
     }
     private fun clearReadTimeout() { readTimeout?.let { handler.removeCallbacks(it) }; readTimeout = null }
     private fun finishRead(connection: BluetoothGatt) {
@@ -503,7 +503,7 @@ class BleDiagnosticActivity : Activity() {
                 else -> "sem vínculo Bluetooth"
             }
             log("Estado de vínculo: $bond. Conexão GATT não confirma autenticação do aplicativo.")
-            val connection = device.connectGatt(this, false, gattCallback, BluetoothDevice.TRANSPORT_LE)
+            val connection = GattTransport.connect(this, device, gattCallback)
             gatt = connection
             if (connection == null) {
                 connectionState.dispatch(BleConnectionState.Event.CLOSED)
