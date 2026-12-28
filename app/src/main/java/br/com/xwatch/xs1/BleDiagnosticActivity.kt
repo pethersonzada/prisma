@@ -128,11 +128,16 @@ class BleDiagnosticActivity : Activity() {
         output.text = report.joinToString("\n")
     }
 
-    private val scannerCallback = object : ScanCallback() {
+    private var scannerCallback: ScanCallback? = null
+    private fun createScanCallback(generation: Int) = object : ScanCallback() {
         override fun onScanResult(callbackType: Int, result: ScanResult) {
             runOnUiThread {
-                if (!scanning) return@runOnUiThread
-                val address = result.device.address
+                if (!scanning || generation != scanGeneration) return@runOnUiThread
+                val address = try { result.device.address } catch (_: SecurityException) {
+                    log("Permissão Bluetooth revogada durante a busca.")
+                    stopScan()
+                    return@runOnUiThread
+                }
                 val advertisedName = result.scanRecord?.deviceName
                     ?.take(64)?.replace(Regex("[\\p{Cntrl}]"), "?")?.takeIf { it.isNotBlank() }
                 if (!found.containsKey(address)) {
@@ -158,7 +163,7 @@ class BleDiagnosticActivity : Activity() {
         }
         override fun onScanFailed(errorCode: Int) {
             runOnUiThread {
-                if (scanning) { log("Falha na busca: " + errorCode); stopScan() }
+                if (scanning && generation == scanGeneration) { log("Falha na busca: " + errorCode); stopScan() }
             }
         }
     }
@@ -432,7 +437,9 @@ class BleDiagnosticActivity : Activity() {
         devices.removeAllViews()
         try {
             val scanner = adapter?.bluetoothLeScanner ?: run { log("BLE indisponível."); return }
-            scanner.startScan(scannerCallback)
+            val callback = createScanCallback(scanGeneration)
+            scannerCallback = callback
+            scanner.startScan(callback)
             scanning = true
             scanButton.isEnabled = false
             log("Busca iniciada.")
@@ -448,8 +455,11 @@ class BleDiagnosticActivity : Activity() {
         scanTimeout = null
         if (!scanning) return
         scanning = false
+        scanGeneration++
         scanButton.isEnabled = true
-        try { adapter?.bluetoothLeScanner?.stopScan(scannerCallback) }
+        val callback = scannerCallback
+        scannerCallback = null
+        try { if (callback != null) adapter?.bluetoothLeScanner?.stopScan(callback) }
         catch (_: SecurityException) { log("Permissão BLE revogada.") }
         log("Busca encerrada.")
     }
