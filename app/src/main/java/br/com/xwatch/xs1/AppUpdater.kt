@@ -58,8 +58,11 @@ object AppUpdater {
         } finally { conn.disconnect() }
         val releases = JSONArray(body)
         return (0 until releases.length()).map { releases.getJSONObject(it) }
-            .filter { !it.optBoolean("draft") && it.optBoolean("prerelease") == experimental }
-            .filter { version(it.optString("tag_name")) != null }
+            .filter { !it.optBoolean("draft") && (experimental || !it.optBoolean("prerelease")) }
+            .filter {
+                val parsed = version(it.optString("tag_name"))
+                parsed != null && (parsed.beta != null) == it.optBoolean("prerelease")
+            }
             .sortedWith { a, b ->
                 version(b.optString("tag_name"))!!.compareTo(version(a.optString("tag_name"))!!)
             }

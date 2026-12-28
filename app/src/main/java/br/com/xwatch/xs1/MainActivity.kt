@@ -170,6 +170,7 @@ class MainActivity : Activity() {
         space(14)
         layout.addView(result)
         setContentView(ScrollView(this).apply { addView(layout) })
+        check.performClick()
     }
 
     override fun onDestroy() {
