@@ -18,10 +18,20 @@ class DiagnosticHistory(context: Context) {
         }
     } catch (_: Exception) { emptyList() }
 
+    fun retention(): Int = prefs.getInt("retention", 20).takeIf { it in listOf(5, 20, 50) } ?: 20
+
+    fun setRetention(limit: Int) {
+        require(limit in listOf(5, 20, 50))
+        val retained = all().take(limit)
+        val json = JSONArray()
+        retained.forEach { json.put(JSONObject().put("time", it.time).put("report", it.report).put("app_version", it.version)) }
+        prefs.edit().putInt("retention", limit).putString("sessions", json.toString()).apply()
+    }
+
     fun save(report: String) {
         val clean = BleReportSanitizer.sanitize(report).take(200_000)
         if (clean.isBlank()) return
-        val sessions = (listOf(DiagnosticSession(System.currentTimeMillis(), clean, BuildConfig.VERSION_NAME)) + all()).take(20)
+        val sessions = (listOf(DiagnosticSession(System.currentTimeMillis(), clean, BuildConfig.VERSION_NAME)) + all()).take(retention())
         val json = JSONArray()
         sessions.forEach { json.put(JSONObject().put("time", it.time).put("report", it.report).put("app_version", it.version)) }
         prefs.edit().putString("sessions", json.toString()).apply()

@@ -28,6 +28,7 @@ import android.widget.TextView
 import androidx.core.content.FileProvider
 import androidx.core.content.ContextCompat
 import java.io.File
+import org.json.JSONObject
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
@@ -37,6 +38,7 @@ import java.text.SimpleDateFormat
 
 class BleDiagnosticActivity : Activity() {
     private val handler = Handler(Looper.getMainLooper())
+    private val timeouts = BleTimeouts({ task, delay -> handler.postDelayed(task, delay) }, { handler.removeCallbacks(it) })
     private val found = linkedMapOf<String, BluetoothDevice>()
     private val foundNames = mutableMapOf<String, String>()
     private val foundButtons = mutableMapOf<String, Button>()
@@ -59,14 +61,11 @@ class BleDiagnosticActivity : Activity() {
         }
     }
     private var scanGeneration = 0
-    private var scanTimeout: Runnable? = null
     private val connectionState = BleConnectionState()
     private var gatt: BluetoothGatt? = null
-    private var connectionTimeout: Runnable? = null
     private var readRequested = false
     private val readSequence = GattReadSequence<BluetoothGattCharacteristic>()
     private var readQueue = emptyList<BluetoothGattCharacteristic>()
-    private var readTimeout: Runnable? = null
     private lateinit var readButton: Button
 
 
@@ -74,7 +73,7 @@ class BleDiagnosticActivity : Activity() {
     private fun closeGatt(connection: BluetoothGatt?) {
         GattTransport.close(connection)
     }
-    private fun clearReadTimeout() { readTimeout?.let { handler.removeCallbacks(it) }; readTimeout = null }
+    private fun clearReadTimeout() { timeouts.cancel(BleTimeouts.Kind.READ) }
     private fun finishRead(connection: BluetoothGatt) {
         clearReadTimeout()
         readRequested = false
@@ -94,9 +93,7 @@ class BleDiagnosticActivity : Activity() {
             if (!connection.readCharacteristic(characteristic)) {
                 log("Leitura $shortId não iniciada."); readSequence.advance(); readNext(connection); return
             }
-            val timeout = Runnable { log("Tempo limite na leitura $shortId."); finishRead(connection) }
-            readTimeout = timeout
-            handler.postDelayed(timeout, 8_000)
+            timeouts.start(BleTimeouts.Kind.READ, 8_000) { log("Tempo limite na leitura $shortId."); finishRead(connection) }
         } catch (_: SecurityException) { log("Permissão revogada durante leitura."); finishRead(connection) }
     }
     private fun recordRead(connection: BluetoothGatt, characteristic: BluetoothGattCharacteristic, value: ByteArray, status: Int) {
@@ -110,8 +107,7 @@ class BleDiagnosticActivity : Activity() {
     }
 
     private fun clearConnectionTimeout() {
-        connectionTimeout?.let { handler.removeCallbacks(it) }
-        connectionTimeout = null
+        timeouts.cancel(BleTimeouts.Kind.CONNECTION)
     }
     private val adapter get() = (getSystemService(BLUETOOTH_SERVICE) as BluetoothManager).adapter
 
@@ -335,6 +331,40 @@ class BleDiagnosticActivity : Activity() {
             styleButton(this)
             setOnClickListener { showHistory() }
         })
+        addSpace(10)
+        root.addView(Button(this).apply {
+            text = "Importar diagnóstico JSON"
+            styleButton(this)
+            setOnClickListener {
+                val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                    addCategory(Intent.CATEGORY_OPENABLE)
+                    type = "application/json"
+                }
+                try { startActivityForResult(intent, 121) }
+                catch (_: Exception) { log("Nenhum aplicativo disponível para escolher o arquivo.") }
+            }
+        })
+        addSpace(10)
+        root.addView(Button(this).apply {
+            text = "Retenção do histórico"
+            styleButton(this)
+            setOnClickListener {
+                val history = DiagnosticHistory(this@BleDiagnosticActivity)
+                val limits = intArrayOf(5, 20, 50)
+                val selected = limits.indexOf(history.retention())
+                AlertDialog.Builder(this@BleDiagnosticActivity).setTitle("Sessões mantidas")
+                    .setSingleChoiceItems(arrayOf("5 sessões", "20 sessões", "50 sessões"), selected) { dialog, index ->
+                        val limit = limits[index]
+                        if (history.all().size > limit) {
+                            AlertDialog.Builder(this@BleDiagnosticActivity)
+                                .setMessage("A redução excluirá as sessões mais antigas. Continuar?")
+                                .setNegativeButton("Cancelar", null)
+                                .setPositiveButton("Confirmar") { _, _ -> history.setRetention(limit) }.show()
+                        } else history.setRetention(limit)
+                        dialog.dismiss()
+                    }.setNegativeButton("Cancelar", null).show()
+            }
+        })
         addSpace(16)
         root.addView(TextView(this).apply { text = "Dispositivos encontrados"; textSize = 18f; setTextColor(Color.rgb(19, 43, 60)); setTypeface(null, Typeface.BOLD) })
         addSpace(8)
@@ -444,15 +474,12 @@ class BleDiagnosticActivity : Activity() {
             scanButton.isEnabled = false
             log("Busca iniciada.")
             val generation = scanGeneration
-            val timeout = Runnable { if (scanning && generation == scanGeneration) stopScan() }
-            scanTimeout = timeout
-            handler.postDelayed(timeout, 12_000)
+            timeouts.start(BleTimeouts.Kind.SCAN, 12_000) { if (scanning && generation == scanGeneration) stopScan() }
         } catch (_: SecurityException) { log("Permissão BLE insuficiente.") }
     }
 
     private fun stopScan() {
-        scanTimeout?.let { handler.removeCallbacks(it) }
-        scanTimeout = null
+        timeouts.cancel(BleTimeouts.Kind.SCAN)
         if (!scanning) return
         scanning = false
         scanGeneration++
@@ -510,7 +537,7 @@ class BleDiagnosticActivity : Activity() {
                 log("Não foi possível iniciar a conexão GATT.")
                 return
             }
-            val timeout = Runnable {
+            timeouts.start(BleTimeouts.Kind.CONNECTION, 20_000) {
                 if (gatt === connection) {
                     log("Tempo limite de 20 segundos. Serviços não confirmados.")
                     gatt = null
@@ -518,13 +545,39 @@ class BleDiagnosticActivity : Activity() {
                     try { connection.disconnect(); closeGatt(connection) } catch (_: SecurityException) { closeGatt(connection) }
                 }
             }
-            connectionTimeout = timeout
-            handler.postDelayed(timeout, 20_000)
         } catch (_: SecurityException) {
             closeGatt(gatt)
             gatt = null
             connectionState.dispatch(BleConnectionState.Event.CLOSED)
             log("Permissão de conexão insuficiente.")
+        }
+    }
+
+    @Deprecated("Compatibilidade com o seletor de documentos")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode != 121 || resultCode != RESULT_OK) return
+        try {
+            val uri = data?.data ?: error("Arquivo não selecionado")
+            val bytes = contentResolver.openInputStream(uri)?.use { input ->
+                val buffer = java.io.ByteArrayOutputStream()
+                val chunk = ByteArray(8192)
+                while (true) {
+                    val count = input.read(chunk)
+                    if (count == -1) break
+                    require(buffer.size() + count <= 250_000) { "Arquivo muito grande" }
+                    buffer.write(chunk, 0, count)
+                }
+                buffer.toByteArray()
+            } ?: error("Arquivo indisponível")
+            val json = JSONObject(bytes.toString(Charsets.UTF_8))
+            require(json.optInt("schema", -1) == 1 && json.opt("report") is String) { "Formato não reconhecido" }
+            val reportText = json.getString("report")
+            require(reportText.isNotBlank() && reportText.length <= 200_000) { "Relatório vazio ou muito grande" }
+            DiagnosticHistory(this).save(reportText)
+            log("Diagnóstico importado e sanitizado. Revise antes de compartilhar.")
+        } catch (_: Exception) {
+            log("Não foi possível importar: arquivo inválido, grande ou indisponível.")
         }
     }
 
@@ -540,7 +593,7 @@ class BleDiagnosticActivity : Activity() {
         stopScan()
         clearConnectionTimeout()
         clearReadTimeout()
-        handler.removeCallbacksAndMessages(null)
+        timeouts.cancelAll()
         val connection = gatt
         gatt = null
         connectionState.dispatch(BleConnectionState.Event.CLOSED)
