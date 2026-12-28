@@ -21,6 +21,17 @@ class AppUpdaterVersionTest {
         assertTrue(AppUpdater.isNewer("v0.1.0", "v0.1.0-beta.1"))
     }
 
+    @Test fun releaseChannelsEnforcePublishedVersions() {
+        assertTrue(AppUpdater.acceptsRelease("v0.1.0", false, false, false))
+        assertFalse(AppUpdater.acceptsRelease("v0.1.0-beta.1", true, false, false))
+        assertTrue(AppUpdater.acceptsRelease("v0.1.0-beta.1", true, false, true))
+        assertTrue(AppUpdater.acceptsRelease("v0.1.0", false, false, true))
+        assertFalse(AppUpdater.acceptsRelease("v0.1.0", false, true, true))
+        assertFalse(AppUpdater.acceptsRelease("v0.1.0-beta.1", false, false, true))
+        assertFalse(AppUpdater.acceptsRelease("v0.1.0", true, false, true))
+        assertFalse(AppUpdater.acceptsRelease("v1.0", false, false, true))
+    }
+
     @Test fun malformedVersionIsRejected() {
         assertFalse(AppUpdater.isNewer("not-a-version", "v0.1.0-beta.1"))
     }

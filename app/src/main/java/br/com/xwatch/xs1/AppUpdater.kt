@@ -50,6 +50,11 @@ object AppUpdater {
         return Version(major, minor, patch, beta)
     }
 
+    internal fun acceptsRelease(tag: String, prerelease: Boolean, draft: Boolean, experimental: Boolean): Boolean {
+        val parsed = version(tag) ?: return false
+        return !draft && (experimental || !prerelease) && (parsed.beta != null) == prerelease
+    }
+
     fun latest(experimental: Boolean): AppRelease? {
         val conn = request("$API/releases?per_page=100", "application/vnd.github+json")
         val body = try {
@@ -58,11 +63,7 @@ object AppUpdater {
         } finally { conn.disconnect() }
         val releases = JSONArray(body)
         return (0 until releases.length()).map { releases.getJSONObject(it) }
-            .filter { !it.optBoolean("draft") && (experimental || !it.optBoolean("prerelease")) }
-            .filter {
-                val parsed = version(it.optString("tag_name"))
-                parsed != null && (parsed.beta != null) == it.optBoolean("prerelease")
-            }
+            .filter { acceptsRelease(it.optString("tag_name"), it.optBoolean("prerelease"), it.optBoolean("draft"), experimental) }
             .sortedWith { a, b ->
                 version(b.optString("tag_name"))!!.compareTo(version(a.optString("tag_name"))!!)
             }
