@@ -6,6 +6,16 @@ import org.junit.Test
 import java.net.URL
 
 class AppUpdaterVersionTest {
+    @Test fun validatesReleaseMetadataBeforeNetworkAccess() {
+        val valid = AppRelease("v2.0.0", "", 10L, "sha256:" + "a".repeat(64), 1024L)
+        assertTrue(AppUpdater.validReleaseMetadata(valid, "v1.0.0"))
+        assertFalse(AppUpdater.validReleaseMetadata(valid.copy(assetId = 0L), "v1.0.0"))
+        assertFalse(AppUpdater.validReleaseMetadata(valid.copy(size = 0L), "v1.0.0"))
+        assertFalse(AppUpdater.validReleaseMetadata(valid.copy(digest = "sha256:broken"), "v1.0.0"))
+        assertFalse(AppUpdater.validReleaseMetadata(valid, "v2.0.0"))
+        assertFalse(AppUpdater.validReleaseMetadata(valid, "v3.0.0"))
+    }
+
     @Test fun newerBetaIsRecognized() {
         assertTrue(AppUpdater.isNewer("v0.1.0-beta.2", "v0.1.0-beta.1"))
     }
@@ -48,5 +58,7 @@ class AppUpdaterVersionTest {
         assertFalse(AppUpdater.isAllowedDownloadUrl(URL("https://githubusercontent.com.evil.example/file")))
         assertFalse(AppUpdater.isAllowedDownloadUrl(URL("https://github.com:8443/file")))
         assertFalse(AppUpdater.isAllowedDownloadUrl(URL("https://user@github.com/file")))
+        assertFalse(AppUpdater.isAllowedDownloadUrl(URL("https://evil.githubusercontent.com/file")))
+        assertTrue(AppUpdater.isAllowedDownloadUrl(URL("https://release-assets.githubusercontent.com/file")))
     }
 }

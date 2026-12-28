@@ -113,16 +113,25 @@ object AppUpdater {
 
     internal fun isAllowedDownloadUrl(url: URL): Boolean =
         url.protocol == "https" &&
-            (url.host == "github.com" || url.host.endsWith(".githubusercontent.com")) &&
+            (url.host == "github.com" || url.host == "objects.githubusercontent.com" || url.host == "release-assets.githubusercontent.com") &&
             (url.port == -1 || url.port == 443) && url.userInfo == null
 
+    internal fun validReleaseMetadata(release: AppRelease, installedTag: String): Boolean =
+        isNewer(release.tag, installedTag) && release.assetId > 0 &&
+            release.size in 1..200_000_000L &&
+            release.digest.startsWith("sha256:") &&
+            release.digest.removePrefix("sha256:").matches(Regex("[a-fA-F0-9]{64}"))
+
     fun download(context: Context, release: AppRelease, progress: (Long, Long) -> Unit): Uri {
+        require(validReleaseMetadata(release, "v${BuildConfig.VERSION_NAME}")) { "Metadados de atualização inválidos ou versão antiga" }
         val expected = release.digest.removePrefix("sha256:").lowercase()
         require(release.digest.startsWith("sha256:") && expected.matches(Regex("[a-f0-9]{64}"))) {
             "Release sem checksum SHA-256 verificável"
         }
         require(release.size in 1..200_000_000L) { "Tamanho de APK inválido" }
         val target = File(context.cacheDir, "atualizacao-xs1.apk")
+        if (target.exists() && !target.delete()) error("Não foi possível limpar o APK anterior")
+        require(release.assetId > 0) { "Identificador de APK inválido" }
         val initial = request("$API/releases/assets/${release.assetId}", "application/octet-stream")
         initial.instanceFollowRedirects = false
         val status = initial.responseCode
@@ -142,6 +151,8 @@ object AppUpdater {
         } else initial
         try {
             require(conn.responseCode == 200) { "Download retornou HTTP ${conn.responseCode}" }
+            val announcedSize = conn.contentLengthLong
+            require(announcedSize <= 0 || announcedSize == release.size) { "Tamanho anunciado do APK diverge da release" }
             val digest = MessageDigest.getInstance("SHA-256")
             var bytes = 0L
             conn.inputStream.use { input ->
@@ -158,6 +169,7 @@ object AppUpdater {
                     }
                 }
             }
+            require(bytes > 0) { "O APK recebido está vazio" }
             val actual = digest.digest().joinToString("") { "%02x".format(it) }
             require(actual == expected && (release.size <= 0 || bytes == release.size)) {
                 "Arquivo inválido: checksum ou tamanho divergente"
