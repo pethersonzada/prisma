@@ -34,6 +34,19 @@ class DiagnosticHistory(context: Context) {
         persist(sessions)
     }
 
+    /** Imports a validated session without trusting embedded metadata or identifiers. */
+    fun importSession(timestamp: Long, version: String, report: String): Boolean {
+        if (timestamp <= 0 || timestamp > System.currentTimeMillis() + 86_400_000L) return false
+        if (report.isBlank() || report.length > 200_000 || version.length > 64) return false
+        val clean = BleReportSanitizer.sanitize(report)
+        if (clean.isBlank()) return false
+        val session = DiagnosticSession(timestamp, clean, version.takeIf { it.isNotBlank() } ?: "desconhecida")
+        val existing = all()
+        if (session in existing) return false
+        persist((listOf(session) + existing).take(retention()))
+        return true
+    }
+
     /** Deletes one exact stored session, leaving other sessions untouched. */
     fun delete(session: DiagnosticSession): Boolean {
         val sessions = all().toMutableList()
