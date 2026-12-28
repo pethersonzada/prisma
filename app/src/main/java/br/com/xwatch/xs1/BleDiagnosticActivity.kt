@@ -480,7 +480,12 @@ class BleDiagnosticActivity : Activity() {
             log("Busca iniciada.")
             val generation = scanGeneration
             timeouts.start(BleTimeouts.Kind.SCAN, 12_000) { if (scanning && generation == scanGeneration) stopScan() }
-        } catch (_: SecurityException) { log("Permissão BLE insuficiente.") }
+        } catch (_: SecurityException) {
+            scanning = false
+            scannerCallback = null
+            scanButton.isEnabled = true
+            log("Permissão BLE insuficiente.")
+        }
     }
 
     private fun stopScan() {
