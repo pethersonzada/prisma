@@ -27,3 +27,7 @@ O relatório compartilhado substitui endereços MAC por um marcador. Ainda assim
 
 ## Próxima etapa
 Com o relatório do relógio real, classificar os serviços identificados, comparar apenas com documentação pública e definir uma investigação não destrutiva do protocolo de atualização. Separar fatos observados de hipóteses.
+
+## Leituras padronizadas sob demanda
+
+Após conectar ao XS-1 e descobrir os serviços, o botão **Ler nome, aparência e bateria** permite solicitar exclusivamente as características GATT padronizadas `0x2A00`, `0x2A01` e `0x2A19`, quando presentes e marcadas como READ. O aplicativo processa uma leitura por vez, com limite de 8 segundos por resposta, e encerra a conexão ao terminar. A enumeração inicial continua sem leitura de valores. Nenhum comando é enviado às características proprietárias `0x0AF0`. O relatório compartilhado oculta endereços BLE, mas o nome GAP pode conter texto escolhido pelo proprietário: revise antes de divulgar.
