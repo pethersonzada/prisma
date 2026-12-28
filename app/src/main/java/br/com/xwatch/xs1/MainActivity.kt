@@ -3,19 +3,18 @@ package br.com.xwatch.xs1
 import android.app.Activity
 import android.os.Bundle
 import android.widget.Button
-import android.widget.LinearLayout
-import android.widget.TextView
-import android.widget.RadioGroup
-import android.widget.RadioButton
 import android.widget.EditText
+import android.widget.LinearLayout
+import android.widget.RadioButton
+import android.widget.RadioGroup
+import android.widget.ScrollView
+import android.widget.TextView
 import android.text.InputType
-import java.net.HttpURLConnection
-import java.net.URL
-import org.json.JSONArray
 import java.util.concurrent.Executors
 
 class MainActivity : Activity() {
     private val executor = Executors.newSingleThreadExecutor()
+    private var selectedRelease: AppRelease? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -25,10 +24,10 @@ class MainActivity : Activity() {
         }
         val title = TextView(this).apply { text = "XWatch XS-1 • Atualizações"; textSize = 22f }
         val info = TextView(this).apply {
-            text = "Versão instalada: ${BuildConfig.VERSION_NAME}\nRepositório privado: autenticação temporária para consulta.\nNenhum token é salvo."
+            text = "Versão instalada: ${BuildConfig.VERSION_NAME}\nRepositório privado. Token temporário mantido apenas nesta tela."
         }
         val token = EditText(this).apply {
-            hint = "Token GitHub temporário (somente leitura)"
+            hint = "Token GitHub com acesso de leitura"
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
             isSingleLine = true
         }
@@ -40,45 +39,70 @@ class MainActivity : Activity() {
         channels.check(102)
         val result = TextView(this).apply { text = "Nenhuma consulta realizada." }
         val check = Button(this).apply { text = "Verificar atualizações" }
+        val download = Button(this).apply { text = "Baixar e instalar"; isEnabled = false }
+
+        channels.setOnCheckedChangeListener { _, _ ->
+            selectedRelease = null
+            download.isEnabled = false
+            result.text = "Verifique as atualizações do canal selecionado."
+        }
         check.setOnClickListener {
             val credential = token.text.toString().trim()
-            if (credential.isEmpty()) {
-                result.text = "Informe um token de acesso de leitura ao repositório privado."
+            if (credential.isBlank()) {
+                result.text = "Informe um token com acesso de leitura ao repositório."
                 return@setOnClickListener
             }
-            result.text = "Consultando GitHub..."
+            selectedRelease = null
+            download.isEnabled = false
+            check.isEnabled = false
+            result.text = "Consultando releases..."
             val experimental = channels.checkedRadioButtonId == 102
             executor.execute {
                 try {
-                    val conn = (URL("https://api.github.com/repos/pethersonzada/xwatch-xs1/releases?per_page=30").openConnection() as HttpURLConnection).apply {
-                        connectTimeout = 10000
-                        readTimeout = 10000
-                        setRequestProperty("Accept", "application/vnd.github+json")
-                        setRequestProperty("Authorization", "Bearer $credential")
-                        setRequestProperty("X-GitHub-Api-Version", "2022-11-28")
-                    }
-                    val code = conn.responseCode
-                    val body = if (code in 200..299) conn.inputStream.bufferedReader().use { it.readText() } else ""
-                    conn.disconnect()
-                    val message = if (code == 200) {
-                        val releases = JSONArray(body)
-                        val found = (0 until releases.length()).map { releases.getJSONObject(it) }
-                            .firstOrNull {
-                                !it.optBoolean("draft") &&
-                                it.optBoolean("prerelease") == experimental &&
-                                it.optString("tag_name").matches(Regex("v\\d+\\.\\d+\\.\\d+(-beta\\.\\d+)?"))
-                            }
-                        if (found == null) {
-                            "Nenhuma release encontrada para este canal."
-                        } else {
-                            "Última release do canal: ${found.optString("tag_name")}\n${found.optString("name")}\n\n${found.optString("body").take(1200)}\n\nDownload e instalação ainda não implementados."
+                    val release = AppUpdater.latest(credential, experimental)
+                    runOnUiThread {
+                        selectedRelease = release
+                        val newer = release != null && AppUpdater.isNewer(release.tag)
+                        download.isEnabled = newer
+                        result.text = when {
+                            release == null -> "Nenhuma release com APK encontrada neste canal."
+                            newer -> "Atualização disponível: ${release.tag}\n\n${release.notes.take(1200)}"
+                            else -> "Nenhuma atualização mais recente. Última release: ${release.tag}"
                         }
-                    } else {
-                        "Falha ao consultar releases: HTTP $code. Confira as permissões do token."
+                        check.isEnabled = true
                     }
-                    runOnUiThread { result.text = message }
                 } catch (e: Exception) {
-                    runOnUiThread { result.text = "Erro de conexão: ${e.javaClass.simpleName}" }
+                    runOnUiThread {
+                        result.text = "Erro na consulta: ${e.message}"
+                        check.isEnabled = true
+                    }
+                }
+            }
+        }
+        download.setOnClickListener {
+            val release = selectedRelease ?: return@setOnClickListener
+            val credential = token.text.toString().trim()
+            if (credential.isBlank()) {
+                result.text = "Informe novamente o token para baixar."
+                return@setOnClickListener
+            }
+            download.isEnabled = false
+            result.text = "Baixando e verificando integridade..."
+            executor.execute {
+                try {
+                    val uri = AppUpdater.download(this, credential, release) { current, total ->
+                        runOnUiThread { result.text = "Download: $current / $total bytes" }
+                    }
+                    runOnUiThread {
+                        result.text = "Download validado. Confirme a instalação no Android."
+                        AppUpdater.install(this, uri)
+                        download.isEnabled = true
+                    }
+                } catch (e: Exception) {
+                    runOnUiThread {
+                        result.text = "Atualização interrompida: ${e.message}"
+                        download.isEnabled = true
+                    }
                 }
             }
         }
@@ -87,8 +111,9 @@ class MainActivity : Activity() {
         layout.addView(token)
         layout.addView(channels)
         layout.addView(check)
+        layout.addView(download)
         layout.addView(result)
-        setContentView(layout)
+        setContentView(ScrollView(this).apply { addView(layout) })
     }
 
     override fun onDestroy() {
