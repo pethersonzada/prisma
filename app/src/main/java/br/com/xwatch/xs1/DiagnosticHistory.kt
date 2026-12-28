@@ -14,23 +14,23 @@ class DiagnosticHistory(context: Context) {
             val item = array.optJSONObject(index) ?: return@mapNotNull null
             val time = item.optLong("time", 0)
             val report = item.optString("report", "")
-            if (time <= 0 || report.isBlank()) null else DiagnosticSession(time, report)
+            if (time <= 0 || report.isBlank()) null else DiagnosticSession(time, report, item.optString("app_version", "desconhecida"))
         }
     } catch (_: Exception) { emptyList() }
 
     fun save(report: String) {
         val clean = BleReportSanitizer.sanitize(report).take(200_000)
         if (clean.isBlank()) return
-        val sessions = (listOf(DiagnosticSession(System.currentTimeMillis(), clean)) + all()).take(20)
+        val sessions = (listOf(DiagnosticSession(System.currentTimeMillis(), clean, BuildConfig.VERSION_NAME)) + all()).take(20)
         val json = JSONArray()
-        sessions.forEach { json.put(JSONObject().put("time", it.time).put("report", it.report)) }
+        sessions.forEach { json.put(JSONObject().put("time", it.time).put("report", it.report).put("app_version", it.version)) }
         prefs.edit().putString("sessions", json.toString()).apply()
     }
 
     fun clear() { prefs.edit().remove("sessions").apply() }
 }
 
-data class DiagnosticSession(val time: Long, val report: String) {
+data class DiagnosticSession(val time: Long, val report: String, val version: String) {
     fun json(): String = JSONObject().put("schema", 1).put("timestamp_ms", time)
-        .put("app_version", BuildConfig.VERSION_NAME).put("report", report).toString(2)
+        .put("app_version", version).put("report", report).toString(2)
 }
