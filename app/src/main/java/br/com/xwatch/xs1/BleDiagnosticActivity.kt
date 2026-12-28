@@ -24,6 +24,9 @@ import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import java.util.UUID
+import java.util.Date
+import java.util.Locale
+import java.text.SimpleDateFormat
 
 class BleDiagnosticActivity : Activity() {
     private val handler = Handler(Looper.getMainLooper())
@@ -95,7 +98,8 @@ class BleDiagnosticActivity : Activity() {
     private val adapter get() = (getSystemService(BLUETOOTH_SERVICE) as BluetoothManager).adapter
 
     private fun log(message: String) {
-        report.add(message)
+        val timestamp = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.getDefault()).format(Date())
+        report.add("$message | $timestamp")
         output.text = report.joinToString("\n")
     }
 
