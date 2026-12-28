@@ -31,4 +31,16 @@ class BleReportSanitizerTest {
         val result = BleReportSanitizer.sanitize("00:11:22:33:44:55 e AA:BB:CC:DD:EE:FF")
         assertEquals("[ENDEREÇO BLE OCULTO] e [ENDEREÇO BLE OCULTO]", result)
     }
+    @Test fun hidesScanNameWithTimestamp() {
+        val source = "Encontrado: Relógio de Ana | AA:BB:CC:DD:EE:FF | RSSI -51 | 2026-12-28 12:30:00"
+        val result = BleReportSanitizer.sanitize(source)
+        assertFalse(result.contains("Ana"))
+        assertFalse(result.contains("AA:BB"))
+        assertTrue(result.contains("RSSI -51 | 2026-12-28 12:30:00"))
+    }
+
+    @Test fun hidesGapNameWithoutLosingTimestamp() {
+        val result = BleReportSanitizer.sanitize("Nome GAP: Ana XS-1 | 2026-12-28 12:30:00")
+        assertEquals("Nome GAP: [NOME OCULTO] | 2026-12-28 12:30:00", result)
+    }
 }
