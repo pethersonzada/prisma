@@ -19,7 +19,7 @@ Levantar evidências sobre a interface Bluetooth Low Energy do relógio antes de
 O relatório compartilhado substitui endereços MAC por um marcador. Ainda assim, revise nomes de dispositivos e quaisquer dados pessoais antes de publicar. Nenhum dado é enviado automaticamente para servidores.
 
 ## Limitações e segurança
-- O app enumera apenas metadados GATT; **não lê valores de características, não escreve, não assina comandos, não inicia DFU, não grava flash**.
+- A enumeração inicial apresenta metadados GATT. Com autorização no botão específico, o app lê nome, aparência e bateria quando disponíveis. **Não escreve, não inicia DFU e não grava flash**.
 - A enumeração pode falhar se o relógio estiver conectado ao aplicativo oficial ou exigir emparelhamento.
 - UUIDs sozinhos não provam chipset, fabricante do SoC ou compatibilidade com firmware alternativo.
 - Não executar desbloqueio, dump de flash, gravação ou substituição de bootloader sem identificação documental do hardware, procedimento de recuperação comprovado e autorização específica.
