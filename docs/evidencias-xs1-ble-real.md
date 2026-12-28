@@ -26,3 +26,7 @@ Data: 2026-12-28. Origem: relatório exportado do aplicativo Android 0.1.0-beta.
 
 ## Limites
 SoC, flash, protocolo de pareamento, DFU, bootloader e recuperação continuam desconhecidos. Nenhuma gravação, desbloqueio ou flash deve ocorrer sem recuperação comprovada e autorização específica.
+
+## Comparação externa: Toobur/VeryFit
+
+Uma [investigação pública de outro relógio Toobur](https://github.com/d3nd3/toobur-veryfit-research/blob/main/scripts/toobur_gatt_dump.py) lista o serviço `0x0AF0` e as características `0x0AF1`, `0x0AF2`, `0x0AF6` e `0x0AF7`. A coincidência torna uma relação com a família investigada uma hipótese útil, mas não identifica o chipset do XS-1 nem demonstra compatibilidade de pacotes, autenticação ou firmware. O código externo inclui operações ativas e de OTA; nenhuma delas foi executada ou incorporada aqui. A análise considerou somente a nomenclatura dos UUIDs públicos, sem copiar código externo.

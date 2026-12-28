@@ -59,13 +59,16 @@ class BleDiagnosticActivity : Activity() {
     )
 
     private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
+    private fun closeGatt(connection: BluetoothGatt?) {
+        try { connection?.close() } catch (_: SecurityException) { /* Permissão revogada. */ }
+    }
     private fun clearReadTimeout() { readTimeout?.let { handler.removeCallbacks(it) }; readTimeout = null }
     private fun finishRead(connection: BluetoothGatt) {
         clearReadTimeout()
         readRequested = false
         readQueue = emptyList()
         readButton.isEnabled = false
-        try { connection.disconnect() } catch (_: SecurityException) { connection.close() }
+        try { connection.disconnect() } catch (_: SecurityException) { closeGatt(connection) }
     }
     private fun readNext(connection: BluetoothGatt) {
         if (gatt !== connection || !readRequested) return
@@ -158,7 +161,7 @@ class BleDiagnosticActivity : Activity() {
                             clearConnectionTimeout()
                             gatt = null
                             connection.disconnect()
-                            connection.close()
+                            closeGatt(connection)
                         }
                     } catch (_: SecurityException) {
                         log("Permissão de conexão revogada.")
@@ -167,7 +170,7 @@ class BleDiagnosticActivity : Activity() {
                         readRequested = false
                         readButton.isEnabled = false
                         gatt = null
-                        connection.close()
+                        closeGatt(connection)
                     }
                 }
             } else {
@@ -182,7 +185,7 @@ class BleDiagnosticActivity : Activity() {
                         log("Conexão encerrada. Código: " + status)
                     }
                 }
-                connection.close()
+                closeGatt(connection)
             }
         }
         override fun onCharacteristicRead(connection: BluetoothGatt, characteristic: BluetoothGattCharacteristic, value: ByteArray, status: Int) {
@@ -439,7 +442,7 @@ class BleDiagnosticActivity : Activity() {
         gatt = null
         try { connection.disconnect() } catch (_: SecurityException) {
             log("Permissão de conexão revogada.")
-        } finally { connection.close() }
+        } finally { closeGatt(connection) }
         log("Conexão encerrada pelo usuário.")
     }
 
@@ -453,7 +456,7 @@ class BleDiagnosticActivity : Activity() {
             readRequested = false
             readButton.isEnabled = false
             gatt?.disconnect()
-            gatt?.close()
+            closeGatt(gatt)
             log("Conectando para descobrir serviços: " + address)
             val connection = device.connectGatt(this, false, gattCallback, BluetoothDevice.TRANSPORT_LE)
             gatt = connection
@@ -465,7 +468,7 @@ class BleDiagnosticActivity : Activity() {
                 if (gatt === connection) {
                     log("Tempo limite de 20 segundos. Serviços não confirmados.")
                     gatt = null
-                    try { connection.disconnect(); connection.close() } catch (_: SecurityException) { connection.close() }
+                    try { connection.disconnect(); closeGatt(connection) } catch (_: SecurityException) { closeGatt(connection) }
                 }
             }
             connectionTimeout = timeout
@@ -487,7 +490,7 @@ class BleDiagnosticActivity : Activity() {
         handler.removeCallbacksAndMessages(null)
         val connection = gatt
         gatt = null
-        try { connection?.disconnect() } catch (_: SecurityException) {} finally { connection?.close() }
+        try { connection?.disconnect() } catch (_: SecurityException) {} finally { closeGatt(connection) }
         super.onDestroy()
     }
 }
