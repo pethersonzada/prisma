@@ -84,12 +84,12 @@ class BleDiagnosticActivity : Activity() {
         readSequence.cancel()
         readQueue = emptyList()
         readButton.isEnabled = false
-        if (!connectionState.dispatch(BleConnectionState.Event.FINISH_READ))
-            connectionState.dispatch(BleConnectionState.Event.DISCONNECT)
+        if (!transition(BleConnectionState.Event.FINISH_READ))
+            transition(BleConnectionState.Event.DISCONNECT)
         try { connection.disconnect() } catch (_: SecurityException) {
             if (gatt === connection) {
                 gatt = null
-                connectionState.dispatch(BleConnectionState.Event.CLOSED)
+                transition(BleConnectionState.Event.CLOSED)
                 updateReconnectButton()
             }
             closeGatt(connection)
@@ -126,12 +126,29 @@ class BleDiagnosticActivity : Activity() {
         if (report.size >= maxReportEntries) report.removeAt(0)
         report.add("$message | $timestamp")
         output.text = report.joinToString("\n")
-        if (::statusText.isInitialized) statusText.text = when {
-            scanning -> "Buscando relógios próximos..."
-            gatt != null && readRequested -> "Lendo informações do relógio..."
-            gatt != null -> "Conectado. Você pode ler as informações básicas."
+        refreshConnectionStatus()
+    }
+
+    private fun refreshConnectionStatus() {
+        if (!::statusText.isInitialized) return
+        statusText.text = when {
+            scanning -> "Buscando dispositivos Bluetooth próximos..."
+            connectionState.state == BleConnectionState.State.CONNECTING ->
+                "Conectando ao relógio. Aguarde até 20 segundos..."
+            connectionState.state == BleConnectionState.State.DISCOVERING ->
+                "Conectado. Identificando serviços Bluetooth..."
+            connectionState.state == BleConnectionState.State.READING ->
+                "Lendo nome, aparência e bateria..."
+            connectionState.state == BleConnectionState.State.READY ->
+                "Serviços identificados. Você pode ler os dados básicos."
             else -> "Desconectado. Toque em Buscar relógios para começar."
         }
+    }
+
+    private fun transition(event: BleConnectionState.Event): Boolean {
+        val changed = connectionState.dispatch(event)
+        if (changed) refreshConnectionStatus()
+        return changed
     }
 
     private var scannerCallback: ScanCallback? = null
@@ -190,13 +207,13 @@ class BleDiagnosticActivity : Activity() {
             }
             if (status == BluetoothGatt.GATT_SUCCESS && newState == BluetoothProfile.STATE_CONNECTED) {
                 if (gatt === connection) log("Conectado. Descobrindo serviços GATT...")
-                if (gatt === connection && connectionState.dispatch(BleConnectionState.Event.CONNECTED)) {
+                if (gatt === connection && transition(BleConnectionState.Event.CONNECTED)) {
                     try {
                         if (!connection.discoverServices()) {
                             log("Não foi possível descobrir serviços.")
                             clearConnectionTimeout()
                             gatt = null
-                            connectionState.dispatch(BleConnectionState.Event.CLOSED)
+                            transition(BleConnectionState.Event.CLOSED)
                             try { connection.disconnect() } catch (_: SecurityException) { }
                             closeGatt(connection)
                             updateReconnectButton()
@@ -208,7 +225,7 @@ class BleDiagnosticActivity : Activity() {
                         readRequested = false
                         readButton.isEnabled = false
                         gatt = null
-                        connectionState.dispatch(BleConnectionState.Event.CLOSED)
+                        transition(BleConnectionState.Event.CLOSED)
                         closeGatt(connection)
                         updateReconnectButton()
                     }
@@ -222,7 +239,7 @@ class BleDiagnosticActivity : Activity() {
                         readQueue = emptyList()
                         readButton.isEnabled = false
                         gatt = null
-                        connectionState.dispatch(BleConnectionState.Event.CLOSED)
+                        transition(BleConnectionState.Event.CLOSED)
                         log("Conexão encerrada. Código: " + status)
                         updateReconnectButton()
                 }
@@ -233,7 +250,7 @@ class BleDiagnosticActivity : Activity() {
                 if (gatt !== connection) return
                 clearConnectionTimeout()
                 if (status == BluetoothGatt.GATT_SUCCESS) {
-                    if (!connectionState.dispatch(BleConnectionState.Event.SERVICES_READY)) return
+                    if (!transition(BleConnectionState.Event.SERVICES_READY)) return
                     log("Serviços GATT: " + connection.services.size)
                     connection.services.forEach { service ->
                         log("Serviço: " + service.uuid.toString() + " | " + GattServiceClassifier.describe(service.uuid))
@@ -358,7 +375,7 @@ class BleDiagnosticActivity : Activity() {
             setOnClickListener {
                 val connection = gatt ?: return@setOnClickListener
                 if (readQueue.isEmpty()) return@setOnClickListener
-                if (!connectionState.dispatch(BleConnectionState.Event.READ)) return@setOnClickListener
+                if (!transition(BleConnectionState.Event.READ)) return@setOnClickListener
                 readRequested = true
                 readSequence.start(readQueue)
                 isEnabled = false
@@ -571,6 +588,7 @@ class BleDiagnosticActivity : Activity() {
             scannerCallback = callback
             scanner.startScan(callback)
             scanning = true
+            refreshConnectionStatus()
             updateReconnectButton()
             scanButton.isEnabled = false
             log("Busca iniciada.")
@@ -598,6 +616,7 @@ class BleDiagnosticActivity : Activity() {
         timeouts.cancel(BleTimeouts.Kind.SCAN)
         if (!scanning) return
         scanning = false
+        refreshConnectionStatus()
         scanGeneration++
         scanButton.isEnabled = true
         val callback = scannerCallback
@@ -618,12 +637,12 @@ class BleDiagnosticActivity : Activity() {
         readQueue = emptyList()
         readButton.isEnabled = false
         val connection = gatt ?: return
-        connectionState.dispatch(BleConnectionState.Event.DISCONNECT)
+        transition(BleConnectionState.Event.DISCONNECT)
         gatt = null
         try { connection.disconnect() } catch (_: SecurityException) {
             log("Permissão de conexão revogada.")
         } finally { closeGatt(connection) }
-        connectionState.dispatch(BleConnectionState.Event.CLOSED)
+        transition(BleConnectionState.Event.CLOSED)
         log("Conexão encerrada pelo usuário.")
         updateReconnectButton()
     }
@@ -647,8 +666,8 @@ class BleDiagnosticActivity : Activity() {
             gatt?.disconnect()
             closeGatt(gatt)
             gatt = null
-            connectionState.dispatch(BleConnectionState.Event.CLOSED)
-            check(connectionState.dispatch(BleConnectionState.Event.CONNECT))
+            transition(BleConnectionState.Event.CLOSED)
+            check(transition(BleConnectionState.Event.CONNECT))
             log("Conectando para descobrir serviços: " + address)
             val bond = when (device.bondState) {
                 BluetoothDevice.BOND_BONDED -> "vinculado ao Android"
@@ -660,7 +679,7 @@ class BleDiagnosticActivity : Activity() {
             gatt = connection
             updateReconnectButton()
             if (connection == null) {
-                connectionState.dispatch(BleConnectionState.Event.CLOSED)
+                transition(BleConnectionState.Event.CLOSED)
                 log("Não foi possível iniciar a conexão GATT.")
                 updateReconnectButton()
                 return
@@ -669,7 +688,7 @@ class BleDiagnosticActivity : Activity() {
                 if (gatt === connection) {
                     log("Tempo limite de 20 segundos. Serviços não confirmados.")
                     gatt = null
-                    connectionState.dispatch(BleConnectionState.Event.CLOSED)
+                    transition(BleConnectionState.Event.CLOSED)
                     try { connection.disconnect(); closeGatt(connection) } catch (_: SecurityException) { closeGatt(connection) }
                     updateReconnectButton()
                 }
@@ -677,7 +696,7 @@ class BleDiagnosticActivity : Activity() {
         } catch (_: SecurityException) {
             closeGatt(gatt)
             gatt = null
-            connectionState.dispatch(BleConnectionState.Event.CLOSED)
+            transition(BleConnectionState.Event.CLOSED)
             log("Permissão de conexão insuficiente.")
             updateReconnectButton()
         }
@@ -735,7 +754,7 @@ class BleDiagnosticActivity : Activity() {
         timeouts.cancelAll()
         val connection = gatt
         gatt = null
-        connectionState.dispatch(BleConnectionState.Event.CLOSED)
+        transition(BleConnectionState.Event.CLOSED)
         try { connection?.disconnect() } catch (_: SecurityException) {} finally { closeGatt(connection) }
         super.onDestroy()
     }
