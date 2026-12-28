@@ -75,6 +75,7 @@ class MainActivity : Activity() {
             preferences.edit().putBoolean("experimental", checkedId == 102).apply()
             selectedRelease = null
             download.isEnabled = false
+            check.isEnabled = true
             result.text = "Verifique as atualizações do canal selecionado."
         }
         check.setOnClickListener {
@@ -89,7 +90,6 @@ class MainActivity : Activity() {
                     val release = AppUpdater.latest(experimental)
                     runOnUiThread {
                         if (destroyed || generation != lookupGeneration || (channels.checkedRadioButtonId == 102) != experimental) {
-                            check.isEnabled = true
                             return@runOnUiThread
                         }
                         selectedRelease = release
