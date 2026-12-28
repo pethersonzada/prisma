@@ -28,6 +28,8 @@ import java.util.UUID
 class BleDiagnosticActivity : Activity() {
     private val handler = Handler(Looper.getMainLooper())
     private val found = linkedMapOf<String, BluetoothDevice>()
+    private val foundNames = mutableMapOf<String, String>()
+    private val foundButtons = mutableMapOf<String, Button>()
     private val report = mutableListOf<String>()
     private lateinit var output: TextView
     private lateinit var devices: LinearLayout
@@ -102,17 +104,25 @@ class BleDiagnosticActivity : Activity() {
             runOnUiThread {
                 if (!scanning) return@runOnUiThread
                 val address = result.device.address
+                val advertisedName = result.scanRecord?.deviceName
+                    ?.take(64)?.replace(Regex("[\\p{Cntrl}]"), "?")?.takeIf { it.isNotBlank() }
                 if (!found.containsKey(address)) {
                     found[address] = result.device
-                    val name = (result.scanRecord?.deviceName ?: "Sem nome")
-                        .take(64).replace(Regex("[\\p{Cntrl}]"), "?")
+                    val name = advertisedName ?: "Sem nome"
+                    foundNames[address] = name
                     log("Encontrado: " + name + " | " + address + " | RSSI " + result.rssi)
-                    devices.addView(Button(this@BleDiagnosticActivity).apply {
+                    val button = Button(this@BleDiagnosticActivity).apply {
                         text = "Inspecionar " + name + " (" + address + ")"
                         setOnClickListener { inspect(address) }
                         textSize = 14f
                         isAllCaps = false
-                    })
+                    }
+                    foundButtons[address] = button
+                    devices.addView(button)
+                } else if (advertisedName != null && advertisedName != foundNames[address]) {
+                    foundNames[address] = advertisedName
+                    foundButtons[address]?.text = "Inspecionar " + advertisedName + " (" + address + ")"
+                    log("Encontrado: " + advertisedName + " | " + address + " | RSSI " + result.rssi)
                 }
             }
         }
@@ -300,6 +310,8 @@ class BleDiagnosticActivity : Activity() {
         stopScan()
         scanGeneration++
         found.clear()
+        foundNames.clear()
+        foundButtons.clear()
         devices.removeAllViews()
         try {
             val scanner = adapter?.bluetoothLeScanner ?: run { log("BLE indisponível."); return }
