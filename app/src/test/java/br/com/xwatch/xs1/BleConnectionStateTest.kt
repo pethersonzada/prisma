@@ -32,4 +32,8 @@ class BleConnectionStateTest {
         assertFalse(machine.dispatch(BleConnectionState.Event.SERVICES_READY))
         assertEquals(BleConnectionState.State.DISCONNECTED, machine.state)
     }
+    @Test fun rejectsRepeatedClosedEvent() {
+        val state = BleConnectionState()
+        assertFalse(state.dispatch(BleConnectionState.Event.CLOSED))
+    }
 }
