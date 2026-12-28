@@ -4,6 +4,7 @@ import android.Manifest
 import android.app.Activity
 import android.app.AlertDialog
 import android.bluetooth.BluetoothDevice
+import android.bluetooth.BluetoothAdapter
 import android.bluetooth.BluetoothGatt
 import android.bluetooth.BluetoothGattCallback
 import android.bluetooth.BluetoothGattCharacteristic
@@ -12,6 +13,9 @@ import android.bluetooth.BluetoothProfile
 import android.bluetooth.le.ScanCallback
 import android.bluetooth.le.ScanResult
 import android.content.Intent
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
@@ -22,6 +26,7 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import androidx.core.content.FileProvider
+import androidx.core.content.ContextCompat
 import java.io.File
 import android.graphics.Color
 import android.graphics.Typeface
@@ -43,6 +48,17 @@ class BleDiagnosticActivity : Activity() {
     private lateinit var devices: LinearLayout
     private lateinit var scanButton: Button
     private var scanning = false
+    private var receiverRegistered = false
+    private val bluetoothStateReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            if (intent.action == BluetoothAdapter.ACTION_STATE_CHANGED &&
+                intent.getIntExtra(BluetoothAdapter.EXTRA_STATE, BluetoothAdapter.ERROR) == BluetoothAdapter.STATE_OFF) {
+                stopScan()
+                disconnectCurrent()
+                log("Bluetooth desligado. Ative novamente para iniciar outra busca.")
+            }
+        }
+    }
     private var scanGeneration = 0
     private var scanTimeout: Runnable? = null
     private var gatt: BluetoothGatt? = null
@@ -332,6 +348,9 @@ class BleDiagnosticActivity : Activity() {
         }
         root.addView(output)
         setContentView(ScrollView(this).apply { addView(root); applySystemBarInsets() })
+        ContextCompat.registerReceiver(this, bluetoothStateReceiver,
+            IntentFilter(BluetoothAdapter.ACTION_STATE_CHANGED), ContextCompat.RECEIVER_EXPORTED)
+        receiverRegistered = true
     }
 
     private fun showHistory() {
@@ -493,6 +512,7 @@ class BleDiagnosticActivity : Activity() {
     }
 
     override fun onDestroy() {
+        if (receiverRegistered) { unregisterReceiver(bluetoothStateReceiver); receiverRegistered = false }
         stopScan()
         clearConnectionTimeout()
         clearReadTimeout()
