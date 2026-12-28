@@ -153,26 +153,26 @@ class MainActivity : Activity() {
         layout.addView(info)
         space(24)
         layout.addView(TextView(this).apply {
-            text = "Ferramentas de diagnóstico"
+            text = "Conectar ao XWatch"
             textSize = 18f
             setTypeface(null, Typeface.BOLD)
             setTextColor(Color.rgb(19, 43, 60))
         })
         space(6)
         layout.addView(TextView(this).apply {
-            text = "Investigue os serviços Bluetooth do relógio sem alterar o firmware."
+            text = "Encontre o relógio, conecte por Bluetooth e veja bateria, nome e serviços disponíveis. Tudo em modo somente leitura."
             textSize = 14f
             setTextColor(Color.rgb(80, 99, 112))
         })
         space(12)
         layout.addView(Button(this).apply {
-            text = "Abrir diagnóstico BLE"
+            text = "Começar conexão Bluetooth"
             styleButton(this, true)
             setOnClickListener { startActivity(Intent(this@MainActivity, BleDiagnosticActivity::class.java)) }
         })
         space(28)
         layout.addView(TextView(this).apply {
-            text = "Atualizações do aplicativo"
+            text = "Versão do aplicativo"
             textSize = 18f
             setTypeface(null, Typeface.BOLD)
             setTextColor(Color.rgb(19, 43, 60))
