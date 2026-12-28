@@ -294,7 +294,17 @@ class BleDiagnosticActivity : Activity() {
                 } else {
                     readQueue = emptyList()
                     readButton.isEnabled = false
-                    finishRead(connection)
+                    readRequested = false
+                    readSequence.cancel()
+                    gatt = null
+                    transition(BleConnectionState.Event.DISCONNECT)
+                    try { connection.disconnect() } catch (_: SecurityException) {
+                        log("Permissão revogada durante encerramento da conexão.")
+                    } finally {
+                        closeGatt(connection)
+                        transition(BleConnectionState.Event.CLOSED)
+                        updateReconnectButton()
+                    }
                 }
         }
 
