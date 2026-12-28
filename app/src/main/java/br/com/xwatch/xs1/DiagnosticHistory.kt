@@ -14,8 +14,8 @@ class DiagnosticHistory(context: Context) {
             val item = array.optJSONObject(index) ?: return@mapNotNull null
             val time = item.optLong("time", 0)
             val report = item.optString("report", "")
-            if (time <= 0 || report.isBlank()) null else DiagnosticSession(time, report, item.optString("app_version", "desconhecida"))
-        }
+            if (time <= 0 || report.isBlank() || report.length > 200_000) null else DiagnosticSession(time, BleReportSanitizer.sanitize(report), item.optString("app_version", "desconhecida"))
+        }.take(retention())
     } catch (_: Exception) { emptyList() }
 
     fun retention(): Int = prefs.getInt("retention", 20).takeIf { it in listOf(5, 20, 50) } ?: 20
