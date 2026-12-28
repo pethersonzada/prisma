@@ -113,7 +113,7 @@ object AppUpdater {
 
     internal fun isAllowedDownloadUrl(url: URL): Boolean =
         url.protocol == "https" &&
-            (url.host == "github.com" || url.host.endsWith(".githubusercontent.com")) &&
+            (url.host == "github.com" || url.host == "objects.githubusercontent.com" || url.host == "release-assets.githubusercontent.com") &&
             (url.port == -1 || url.port == 443) && url.userInfo == null
 
     fun download(context: Context, release: AppRelease, progress: (Long, Long) -> Unit): Uri {
