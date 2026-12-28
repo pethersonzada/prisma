@@ -20,6 +20,13 @@ object GattServiceClassifier {
         0x181A to "Environmental Sensing"
     )
 
+    fun isKnownStandard(uuid: UUID): Boolean {
+        val normalized = uuid.toString().lowercase(Locale.ROOT)
+        val assigned = Regex("^0000([0-9a-f]{4})-0000-1000-8000-00805f9b34fb$")
+            .matchEntire(normalized)?.groupValues?.get(1)?.toIntOrNull(16)
+        return assigned != null && knownServices.containsKey(assigned)
+    }
+
     fun describe(uuid: UUID): String {
         val normalized = uuid.toString().lowercase(Locale.ROOT)
         val standard = Regex("^0000([0-9a-f]{4})-0000-1000-8000-00805f9b34fb$")
