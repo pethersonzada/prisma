@@ -7,6 +7,7 @@ class GattReadSequence<T> {
     val current: T? get() = items.getOrNull(index)
     val remaining: Int get() = (items.size - index).coerceAtLeast(0)
     val isFinished: Boolean get() = current == null
+    val completed: Int get() = index
 
     fun start(values: List<T>) {
         items = values.toList()
