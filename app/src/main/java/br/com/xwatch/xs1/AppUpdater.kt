@@ -25,9 +25,26 @@ object AppUpdater {
             setRequestProperty("X-GitHub-Api-Version", "2022-11-28")
         }
 
-    private fun version(tag: String): List<Int>? {
-        val match = Regex("^v(\\d+)\\.(\\d+)\\.(\\d+)(?:-beta\\.(\\d+))?$").matchEntire(tag) ?: return null
-        return (1..4).map { match.groupValues[it].toIntOrNull() ?: if (it == 4) Int.MAX_VALUE else 0 }
+    private data class Version(val major: Int, val minor: Int, val patch: Int, val beta: Int?) : Comparable<Version> {
+        override fun compareTo(other: Version): Int {
+            for ((a, b) in listOf(major to other.major, minor to other.minor, patch to other.patch)) {
+                val comparison = a.compareTo(b)
+                if (comparison != 0) return comparison
+            }
+            if (beta == null && other.beta != null) return 1
+            if (beta != null && other.beta == null) return -1
+            return (beta ?: 0).compareTo(other.beta ?: 0)
+        }
+    }
+
+    private fun version(tag: String): Version? {
+        val match = Regex("""^v(\\d+)\\.(\\d+)\\.(\\d+)(?:-beta\\.(\\d+))?$""").matchEntire(tag) ?: return null
+        val major = match.groupValues[1].toIntOrNull() ?: return null
+        val minor = match.groupValues[2].toIntOrNull() ?: return null
+        val patch = match.groupValues[3].toIntOrNull() ?: return null
+        val beta = match.groupValues[4].takeIf { it.isNotEmpty() }?.toIntOrNull()
+        if (match.groupValues[4].isNotEmpty() && beta == null) return null
+        return Version(major, minor, patch, beta)
     }
 
     fun latest(experimental: Boolean): AppRelease? {
@@ -41,9 +58,7 @@ object AppUpdater {
             .filter { !it.optBoolean("draft") && it.optBoolean("prerelease") == experimental }
             .filter { version(it.optString("tag_name")) != null }
             .sortedWith { a, b ->
-                val x = version(a.optString("tag_name"))!!
-                val y = version(b.optString("tag_name"))!!
-                (0..3).firstNotNullOfOrNull { i -> y[i].compareTo(x[i]).takeIf { it != 0 } } ?: 0
+                version(b.optString("tag_name"))!!.compareTo(version(a.optString("tag_name"))!!)
             }
             .firstNotNullOfOrNull { release ->
                 val assets = release.optJSONArray("assets") ?: JSONArray()
@@ -59,9 +74,7 @@ object AppUpdater {
     fun isNewer(tag: String): Boolean {
         val remote = version(tag) ?: return false
         val current = version("v${BuildConfig.VERSION_NAME}") ?: return false
-        return (0..3).firstNotNullOfOrNull { i ->
-            (remote[i] - current[i]).takeIf { it != 0 }
-        }?.let { it > 0 } ?: false
+        return remote > current
     }
 
     fun download(context: Context, release: AppRelease, progress: (Long, Long) -> Unit): Uri {
