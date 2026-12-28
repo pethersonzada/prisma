@@ -130,6 +130,7 @@ object AppUpdater {
         }
         require(release.size in 1..200_000_000L) { "Tamanho de APK inválido" }
         val target = File(context.cacheDir, "atualizacao-xs1.apk")
+        if (target.exists() && !target.delete()) error("Não foi possível limpar o APK anterior")
         require(release.assetId > 0) { "Identificador de APK inválido" }
         val initial = request("$API/releases/assets/${release.assetId}", "application/octet-stream")
         initial.instanceFollowRedirects = false
