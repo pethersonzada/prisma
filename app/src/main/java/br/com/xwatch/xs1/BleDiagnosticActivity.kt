@@ -102,8 +102,7 @@ class BleDiagnosticActivity : Activity() {
         val id = characteristic.uuid.toString().substring(4, 8).lowercase()
         if (status != BluetoothGatt.GATT_SUCCESS) log("Leitura $id falhou: código $status")
         else StandardGattDecoder.decode(id, value)?.let { log(it) }
-        readSequence.advance()
-        readNext(connection)
+        if (readSequence.complete(characteristic)) readNext(connection)
     }
 
     private fun clearConnectionTimeout() {
