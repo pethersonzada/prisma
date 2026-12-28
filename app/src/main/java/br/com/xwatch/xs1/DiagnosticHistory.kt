@@ -8,21 +8,23 @@ import org.json.JSONObject
 class DiagnosticHistory(context: Context) {
     private val prefs = context.getSharedPreferences("diagnosticos", Context.MODE_PRIVATE)
 
-    fun all(): List<DiagnosticSession> = try {
+    fun all(): List<DiagnosticSession> = allStored().take(retention())
+
+    private fun allStored(): List<DiagnosticSession> = try {
         val array = JSONArray(prefs.getString("sessions", "[]"))
         (0 until array.length()).mapNotNull { index ->
             val item = array.optJSONObject(index) ?: return@mapNotNull null
             val time = item.optLong("time", 0)
             val report = item.optString("report", "")
             if (time <= 0 || report.isBlank() || report.length > 200_000) null else DiagnosticSession(time, BleReportSanitizer.sanitize(report), item.optString("app_version", "desconhecida"))
-        }.let { DiagnosticHistoryOrder.newestFirst(it, retention(), DiagnosticSession::time) }
+        }.let { DiagnosticHistoryOrder.newestFirst(it, 50, DiagnosticSession::time) }
     } catch (_: Exception) { emptyList() }
 
     fun retention(): Int = prefs.getInt("retention", 20).takeIf { it in listOf(5, 20, 50) } ?: 20
 
     fun setRetention(limit: Int) {
         require(limit in listOf(5, 20, 50))
-        val retained = DiagnosticHistoryOrder.newestFirst(all(), limit, DiagnosticSession::time)
+        val retained = DiagnosticHistoryOrder.newestFirst(allStored(), limit, DiagnosticSession::time)
         prefs.edit().putInt("retention", limit).apply()
         persist(retained)
     }
