@@ -17,4 +17,4 @@ Os dados importados são observações externas: não comprovam a identidade do 
 
 ## Ordem e retenção
 
-As sessões são apresentadas pela data original, da mais recente para a mais antiga. Ao importar um diagnóstico antigo com o histórico cheio, a retenção mantém as sessões de data mais recente; uma importação válida pode ser descartada da lista por esse limite. Isso evita que arquivos antigos substituam sessões recentes apenas por terem sido importados agora.
+As sessões são apresentadas pela data original, da mais recente para a mais antiga. Ao importar um diagnóstico antigo com o histórico cheio, a retenção mantém as sessões de data mais recente; uma importação antiga demais é recusada e não altera as sessões salvas. Isso evita que arquivos antigos substituam sessões recentes apenas por terem sido importados agora.
