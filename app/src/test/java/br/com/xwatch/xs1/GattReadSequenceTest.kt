@@ -4,6 +4,22 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class GattReadSequenceTest {
+    @Test fun ignoresStaleCompletionAndTracksRemaining() {
+        val queue = GattReadSequence<Any>()
+        val first = Any()
+        val second = Any()
+        queue.start(listOf(first, second))
+        assertEquals(2, queue.remaining)
+        assertFalse(queue.complete(second))
+        assertSame(first, queue.current)
+        assertTrue(queue.complete(first))
+        assertEquals(1, queue.remaining)
+        assertFalse(queue.complete(first))
+        assertTrue(queue.complete(second))
+        assertTrue(queue.isFinished)
+        assertEquals(0, queue.remaining)
+    }
+
     @Test fun serializesReadsAndStopsAtEnd() {
         val queue = GattReadSequence<Int>()
         queue.start(listOf(1, 2))
