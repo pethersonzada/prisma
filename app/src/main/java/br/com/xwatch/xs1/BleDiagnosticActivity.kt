@@ -645,7 +645,7 @@ class BleDiagnosticActivity : Activity() {
             val timestamp = json.optLong("timestamp_ms", 0)
             val version = json.optString("app_version", "desconhecida")
             require(DiagnosticHistory(this).importSession(timestamp, version, reportText)) {
-                "Sessão duplicada ou metadados inválidos"
+                "Sessão duplicada, antiga demais para retenção ou metadados inválidos"
             }
             log("Diagnóstico importado com data original e sanitizado. Revise antes de compartilhar.")
         } catch (_: Exception) {
