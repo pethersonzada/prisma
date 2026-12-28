@@ -44,7 +44,9 @@ class DiagnosticHistory(context: Context) {
         val session = DiagnosticSession(timestamp, clean, version.takeIf { it.isNotBlank() } ?: "desconhecida")
         val existing = all()
         if (session in existing) return false
-        persist(DiagnosticHistoryOrder.newestFirst(listOf(session) + existing, retention(), DiagnosticSession::time))
+        val retained = DiagnosticHistoryOrder.newestFirst(listOf(session) + existing, retention(), DiagnosticSession::time)
+        if (session !in retained) return false
+        persist(retained)
         return true
     }
 
