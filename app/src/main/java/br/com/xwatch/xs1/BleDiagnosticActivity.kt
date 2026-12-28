@@ -5,6 +5,7 @@ import android.app.Activity
 import android.bluetooth.BluetoothDevice
 import android.bluetooth.BluetoothGatt
 import android.bluetooth.BluetoothGattCallback
+import android.bluetooth.BluetoothGattCharacteristic
 import android.bluetooth.BluetoothManager
 import android.bluetooth.BluetoothProfile
 import android.bluetooth.le.ScanCallback
@@ -19,6 +20,10 @@ import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
+import android.graphics.Color
+import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
+import java.util.UUID
 
 class BleDiagnosticActivity : Activity() {
     private val handler = Handler(Looper.getMainLooper())
@@ -32,6 +37,50 @@ class BleDiagnosticActivity : Activity() {
     private var scanTimeout: Runnable? = null
     private var gatt: BluetoothGatt? = null
     private var connectionTimeout: Runnable? = null
+    private var readRequested = false
+    private var readIndex = 0
+    private var readQueue = emptyList<BluetoothGattCharacteristic>()
+    private var readTimeout: Runnable? = null
+    private lateinit var readButton: Button
+    private val safeUuids = listOf("00002a00", "00002a01", "00002a19")
+
+    private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
+    private fun clearReadTimeout() { readTimeout?.let { handler.removeCallbacks(it) }; readTimeout = null }
+    private fun finishRead(connection: BluetoothGatt) {
+        clearReadTimeout()
+        readRequested = false
+        readQueue = emptyList()
+        readButton.isEnabled = false
+        try { connection.disconnect() } catch (_: SecurityException) { connection.close() }
+    }
+    private fun readNext(connection: BluetoothGatt) {
+        if (gatt !== connection || !readRequested) return
+        clearReadTimeout()
+        if (readIndex >= readQueue.size) { log("Leitura padronizada concluída."); finishRead(connection); return }
+        val characteristic = readQueue[readIndex]
+        val shortId = characteristic.uuid.toString().substring(4, 8)
+        try {
+            if (!connection.readCharacteristic(characteristic)) {
+                log("Leitura $shortId não iniciada."); readIndex++; readNext(connection); return
+            }
+            val timeout = Runnable { log("Tempo limite na leitura $shortId."); finishRead(connection) }
+            readTimeout = timeout
+            handler.postDelayed(timeout, 8_000)
+        } catch (_: SecurityException) { log("Permissão revogada durante leitura."); finishRead(connection) }
+    }
+    private fun recordRead(connection: BluetoothGatt, characteristic: BluetoothGattCharacteristic, value: ByteArray, status: Int) {
+        if (gatt !== connection || !readRequested || readIndex >= readQueue.size || readQueue[readIndex].uuid != characteristic.uuid) return
+        clearReadTimeout()
+        val id = characteristic.uuid.toString().substring(4, 8).lowercase()
+        if (status != BluetoothGatt.GATT_SUCCESS) log("Leitura $id falhou: código $status")
+        else when (id) {
+            "2a00" -> log("Nome GAP: " + value.toString(Charsets.UTF_8).take(64).replace(Regex("[\\p{Cntrl}]"), "?"))
+            "2a01" -> if (value.size >= 2) log("Aparência GAP: 0x" + ((value[0].toInt() and 255) or ((value[1].toInt() and 255) shl 8)).toString(16)) else log("Aparência GAP: resposta incompleta")
+            "2a19" -> if (value.isNotEmpty()) log("Bateria: " + (value[0].toInt() and 255).toString() + "% (valor anunciado)") else log("Bateria: resposta vazia")
+        }
+        readIndex++
+        readNext(connection)
+    }
 
     private fun clearConnectionTimeout() {
         connectionTimeout?.let { handler.removeCallbacks(it) }
@@ -56,6 +105,8 @@ class BleDiagnosticActivity : Activity() {
                     devices.addView(Button(this@BleDiagnosticActivity).apply {
                         text = "Inspecionar " + name + " (" + address + ")"
                         setOnClickListener { inspect(address) }
+                        textSize = 14f
+                        isAllCaps = false
                     })
                 }
             }
@@ -86,6 +137,9 @@ class BleDiagnosticActivity : Activity() {
                     } catch (_: SecurityException) {
                         log("Permissão de conexão revogada.")
                         clearConnectionTimeout()
+                        clearReadTimeout()
+                        readRequested = false
+                        readButton.isEnabled = false
                         gatt = null
                         connection.close()
                     }
@@ -100,6 +154,13 @@ class BleDiagnosticActivity : Activity() {
                 }
                 connection.close()
             }
+        }
+        override fun onCharacteristicRead(connection: BluetoothGatt, characteristic: BluetoothGattCharacteristic, value: ByteArray, status: Int) {
+            runOnUiThread { recordRead(connection, characteristic, value, status) }
+        }
+        @Suppress("DEPRECATION")
+        override fun onCharacteristicRead(connection: BluetoothGatt, characteristic: BluetoothGattCharacteristic, status: Int) {
+            if (Build.VERSION.SDK_INT < 33) runOnUiThread { recordRead(connection, characteristic, characteristic.value ?: byteArrayOf(), status) }
         }
         override fun onServicesDiscovered(connection: BluetoothGatt, status: Int) {
             runOnUiThread {
@@ -117,7 +178,14 @@ class BleDiagnosticActivity : Activity() {
                     }
                     log("Apenas metadados. Nenhuma leitura de valor ou escrita realizada.")
                 } else log("Falha ao descobrir serviços: " + status)
-                try { connection.disconnect() } catch (_: SecurityException) { connection.close() }
+                if (status == BluetoothGatt.GATT_SUCCESS) {
+                    readQueue = connection.services.flatMap { it.characteristics }.filter { ch ->
+                        ch.uuid.toString().substring(0, 8).lowercase() in safeUuids &&
+                            ch.properties and BluetoothGattCharacteristic.PROPERTY_READ != 0
+                    }.sortedBy { safeUuids.indexOf(it.uuid.toString().substring(0, 8).lowercase()) }
+                    readButton.isEnabled = readQueue.isNotEmpty()
+                    log("Leituras padronizadas disponíveis: " + readQueue.size + ". Use o botão para autorizar.")
+                } else finishRead(connection)
             }
         }
     }
@@ -126,21 +194,56 @@ class BleDiagnosticActivity : Activity() {
         super.onCreate(savedInstanceState)
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(28, 32, 28, 28)
+            setPadding(dp(20), dp(28), dp(20), dp(28))
+            setBackgroundColor(Color.rgb(247, 249, 252))
+        }
+        fun addSpace(height: Int) { root.addView(TextView(this).apply { minHeight = dp(height) }) }
+        fun styleButton(button: Button, primary: Boolean = false) {
+            button.isAllCaps = false
+            button.textSize = 15f
+            button.setTextColor(if (primary) Color.WHITE else Color.rgb(23, 55, 75))
+            button.background = GradientDrawable().apply {
+                setColor(if (primary) Color.rgb(0, 111, 122) else Color.WHITE)
+                cornerRadius = dp(14).toFloat()
+                setStroke(dp(1), Color.rgb(211, 223, 229))
+            }
+            button.minHeight = dp(52)
         }
         root.addView(TextView(this).apply {
             text = "Diagnóstico BLE do XWatch XS-1"
-            textSize = 22f
+            textSize = 23f
+            setTextColor(Color.rgb(19, 43, 60))
+            setTypeface(null, Typeface.BOLD)
         })
         root.addView(TextView(this).apply {
             text = "Busca e enumeração GATT somente leitura. Selecione apenas seu relógio. Não altera firmware ou bootloader."
         })
+        addSpace(16)
         scanButton = Button(this).apply {
             text = "Buscar dispositivos (12 segundos)"
             setOnClickListener { startScan() }
         }
+        styleButton(scanButton, true)
         root.addView(scanButton)
-        root.addView(Button(this).apply { text = "Parar busca"; setOnClickListener { stopScan() } })
+        addSpace(10)
+        root.addView(Button(this).apply { text = "Parar busca"; setOnClickListener { stopScan() }; styleButton(this) })
+        addSpace(10)
+        readButton = Button(this).apply {
+            text = "Ler nome, aparência e bateria"
+            isEnabled = false
+            setOnClickListener {
+                val connection = gatt ?: return@setOnClickListener
+                if (readQueue.isEmpty()) return@setOnClickListener
+                readRequested = true
+                readIndex = 0
+                isEnabled = false
+                log("Leitura autorizada apenas para características padronizadas.")
+                readNext(connection)
+            }
+            styleButton(this)
+        }
+        root.addView(readButton)
+        addSpace(10)
         root.addView(Button(this).apply {
             text = "Compartilhar relatório"
             setOnClickListener {
@@ -151,10 +254,24 @@ class BleDiagnosticActivity : Activity() {
                     putExtra(Intent.EXTRA_TEXT, data)
                 }, "Exportar diagnóstico"))
             }
+            styleButton(this)
         })
+        addSpace(16)
+        root.addView(TextView(this).apply { text = "Dispositivos encontrados"; textSize = 18f; setTextColor(Color.rgb(19, 43, 60)); setTypeface(null, Typeface.BOLD) })
+        addSpace(8)
         devices = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         root.addView(devices)
-        output = TextView(this).apply { text = "Aguardando busca."; setTextIsSelectable(true) }
+        addSpace(18)
+        root.addView(TextView(this).apply { text = "Registro da sessão"; textSize = 18f; setTextColor(Color.rgb(19, 43, 60)); setTypeface(null, Typeface.BOLD) })
+        addSpace(8)
+        output = TextView(this).apply {
+            text = "Aguardando busca."
+            textSize = 13f
+            setTextColor(Color.rgb(40, 60, 70))
+            setPadding(dp(12), dp(12), dp(12), dp(12))
+            setBackgroundColor(Color.WHITE)
+            setTextIsSelectable(true)
+        }
         root.addView(output)
         setContentView(ScrollView(this).apply { addView(root) })
     }
@@ -205,6 +322,9 @@ class BleDiagnosticActivity : Activity() {
         stopScan()
         try {
             clearConnectionTimeout()
+            clearReadTimeout()
+            readRequested = false
+            readButton.isEnabled = false
             gatt?.disconnect()
             gatt?.close()
             log("Conectando para descobrir serviços: " + address)
@@ -236,6 +356,7 @@ class BleDiagnosticActivity : Activity() {
     override fun onDestroy() {
         stopScan()
         clearConnectionTimeout()
+        clearReadTimeout()
         handler.removeCallbacksAndMessages(null)
         try { gatt?.disconnect(); gatt?.close() } catch (_: SecurityException) {}
         super.onDestroy()
