@@ -22,10 +22,13 @@ jobs:
         with:
           gradle-version: '8.9'
       - name: Executar testes unitários e compilar APK
-        run: gradle --no-daemon :app:testDebugUnitTest :app:lintDebug :app:assembleDebug
+        run: gradle --no-daemon :app:testDebugUnitTest :app:lintDebug :app:assembleDebug :app:testReleaseUnitTest :app:lintRelease
       - name: Exibir erros do lint
         if: failure()
-        run: test ! -f app/build/reports/lint-results-debug.txt || cat app/build/reports/lint-results-debug.txt
+        run: |
+          for report in app/build/reports/lint-results-debug.txt app/build/reports/lint-results-release.txt; do
+            test ! -f "$report" || cat "$report"
+          done
       - name: Publicar artefato de teste
         uses: actions/upload-artifact@v4
         with:
