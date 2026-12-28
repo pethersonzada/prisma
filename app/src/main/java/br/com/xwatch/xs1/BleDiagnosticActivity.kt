@@ -239,7 +239,11 @@ class BleDiagnosticActivity : Activity() {
                     }.sortedBy { GattReadPolicy.order(it.service.uuid, it.uuid) }
                     readButton.isEnabled = readQueue.isNotEmpty()
                     log("Leituras padronizadas disponíveis: " + readQueue.size + ". Use o botão para autorizar.")
-                } else finishRead(connection)
+                } else {
+                    readQueue = emptyList()
+                    readButton.isEnabled = false
+                    finishRead(connection)
+                }
         }
 
     override fun onCreate(savedInstanceState: Bundle?) {
