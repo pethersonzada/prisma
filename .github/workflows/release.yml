@@ -111,8 +111,8 @@ jobs:
           APK="dist/xwatch-xs1-$TAG.apk"
           SIGNER="$(find "$ANDROID_HOME/build-tools" -name apksigner -type f | sort -V | tail -n 1)"
           AAPT="$(find "$ANDROID_HOME/build-tools" -name aapt -type f | sort -V | tail -n 1)"
-          NEW_CERT="$("$SIGNER" verify --print-certs "$APK" | sed -n 's/^Signer #1 certificate SHA-256 digest: //p' | head -n 1)"
-          [[ -n "$NEW_CERT" ]] || { echo "::error::Certificado do novo APK indisponível."; exit 1; }
+          NEW_CERT="$("$SIGNER" verify --print-certs "$APK" | sed -nE 's/.*certificate SHA-256 digest:[[:space:]]*([[:xdigit:]]{64}).*/\1/p' | head -n 1)"
+          [[ "$NEW_CERT" =~ ^[[:xdigit:]]{64}$ ]] || { echo "::error::Certificado do novo APK indisponível ou inválido."; exit 1; }
           NEW_CODE="$("$AAPT" dump badging "$APK" | sed -n "s/.*versionCode='\([0-9]*\)'.*/\1/p" | head -n 1)"
           [[ "$NEW_CODE" == "$VERSION_CODE" ]] || { echo "::error::versionCode do APK diverge da entrada."; exit 1; }
           mkdir -p "$RUNNER_TEMP/releases-anteriores"
@@ -124,8 +124,9 @@ jobs:
               OLD="$RUNNER_TEMP/releases-anteriores/$ASSET_ID.apk"
               gh api -H "Accept: application/octet-stream" "repos/$GITHUB_REPOSITORY/releases/assets/$ASSET_ID" > "$OLD"
               "$SIGNER" verify "$OLD" >/dev/null || { echo "::error::APK anterior inválido: $ASSET_ID"; exit 1; }
-              OLD_CERT="$("$SIGNER" verify --print-certs "$OLD" | sed -n 's/^Signer #1 certificate SHA-256 digest: //p' | head -n 1)"
-              [[ "$OLD_CERT" == "$NEW_CERT" ]] || { echo "::error::Certificado diferente do APK anterior: $ASSET_ID"; exit 1; }
+              OLD_CERT="$("$SIGNER" verify --print-certs "$OLD" | sed -nE 's/.*certificate SHA-256 digest:[[:space:]]*([[:xdigit:]]{64}).*/\1/p' | head -n 1)"
+              [[ "$OLD_CERT" =~ ^[[:xdigit:]]{64}$ ]] || { echo "::error::Certificado anterior indisponível: $ASSET_ID"; exit 1; }
+              [[ "${OLD_CERT,,}" == "${NEW_CERT,,}" ]] || { echo "::error::Certificado diferente do APK anterior: $ASSET_ID"; exit 1; }
               OLD_CODE="$("$AAPT" dump badging "$OLD" | sed -n "s/.*versionCode='\([0-9]*\)'.*/\1/p" | head -n 1)"
               [[ "$OLD_CODE" =~ ^[0-9]+$ ]] || { echo "::error::versionCode anterior inválido: $ASSET_ID"; exit 1; }
               (( NEW_CODE > OLD_CODE )) || { echo "::error::versionCode precisa superar $OLD_CODE ($ASSET_ID)."; exit 1; }
