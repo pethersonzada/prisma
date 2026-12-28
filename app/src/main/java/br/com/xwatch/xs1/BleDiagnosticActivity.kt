@@ -2,6 +2,7 @@ package br.com.xwatch.xs1
 
 import android.Manifest
 import android.app.Activity
+import android.app.AlertDialog
 import android.bluetooth.BluetoothDevice
 import android.bluetooth.BluetoothGatt
 import android.bluetooth.BluetoothGattCallback
@@ -255,6 +256,12 @@ class BleDiagnosticActivity : Activity() {
         addSpace(10)
         root.addView(Button(this).apply { text = "Parar busca"; setOnClickListener { stopScan() }; styleButton(this) })
         addSpace(10)
+        root.addView(Button(this).apply {
+            text = "Desconectar relógio"
+            styleButton(this)
+            setOnClickListener { disconnectCurrent() }
+        })
+        addSpace(10)
         readButton = Button(this).apply {
             text = "Ler nome, aparência e bateria"
             isEnabled = false
@@ -283,6 +290,22 @@ class BleDiagnosticActivity : Activity() {
             }
             styleButton(this)
         })
+        addSpace(10)
+        root.addView(Button(this).apply {
+            text = "Salvar sessão"
+            styleButton(this)
+            setOnClickListener {
+                if (report.isEmpty()) { log("Nenhum evento para salvar."); return@setOnClickListener }
+                DiagnosticHistory(this@BleDiagnosticActivity).save(report.joinToString("\n"))
+                log("Sessão salva no dispositivo, sem nomes ou endereços Bluetooth.")
+            }
+        })
+        addSpace(10)
+        root.addView(Button(this).apply {
+            text = "Histórico e exportação"
+            styleButton(this)
+            setOnClickListener { showHistory() }
+        })
         addSpace(16)
         root.addView(TextView(this).apply { text = "Dispositivos encontrados"; textSize = 18f; setTextColor(Color.rgb(19, 43, 60)); setTypeface(null, Typeface.BOLD) })
         addSpace(8)
@@ -301,6 +324,55 @@ class BleDiagnosticActivity : Activity() {
         }
         root.addView(output)
         setContentView(ScrollView(this).apply { addView(root); applySystemBarInsets() })
+    }
+
+    private fun showHistory() {
+        val history = DiagnosticHistory(this)
+        val sessions = history.all()
+        if (sessions.isEmpty()) {
+            AlertDialog.Builder(this).setMessage("Nenhuma sessão salva.").setPositiveButton("OK", null).show()
+            return
+        }
+        val format = SimpleDateFormat("dd/MM/yyyy HH:mm:ss", Locale.getDefault())
+        val labels = sessions.map { format.format(Date(it.time)) }.toTypedArray()
+        AlertDialog.Builder(this).setTitle("Sessões salvas")
+            .setItems(labels) { _, index -> showSession(sessions[index]) }
+            .setNeutralButton("Limpar histórico") { _, _ ->
+                AlertDialog.Builder(this).setMessage("Excluir todas as sessões salvas neste aparelho?")
+                    .setNegativeButton("Cancelar", null)
+                    .setPositiveButton("Excluir") { _, _ -> history.clear() }.show()
+            }.setNegativeButton("Fechar", null).show()
+    }
+
+    private fun showSession(session: DiagnosticSession) {
+        AlertDialog.Builder(this).setTitle("Sessão salva")
+            .setMessage(session.report)
+            .setPositiveButton("Compartilhar TXT") { _, _ -> shareSession("text/plain", session.report) }
+            .setNeutralButton("Compartilhar JSON") { _, _ -> shareSession("application/json", session.json()) }
+            .setNegativeButton("Comparar com sessão atual") { _, _ -> compareWithCurrent(session) }.show()
+    }
+
+    private fun compareWithCurrent(session: DiagnosticSession) {
+        val previous = GattReportComparison.services(session.report)
+        val currentText = report.joinToString("\n")
+        val current = GattReportComparison.services(currentText)
+        val message = if (previous.isEmpty() || current.isEmpty()) {
+            "Não há serviços observados nas duas sessões. Uma descoberta GATT incompleta não comprova ausência de serviços."
+        } else {
+            val (added, removed) = GattReportComparison.compare(session.report, currentText)
+            "Serviços encontrados apenas na sessão atual:\n${added.sorted().joinToString("\n").ifEmpty { "Nenhum" }}\n\n" +
+                "Serviços encontrados apenas na sessão salva:\n${removed.sorted().joinToString("\n").ifEmpty { "Nenhum" }}\n\n" +
+                "Diferenças podem resultar de uma descoberta incompleta."
+        }
+        AlertDialog.Builder(this).setTitle("Comparação de serviços observados")
+            .setMessage(message).setPositiveButton("OK", null).show()
+    }
+
+    private fun shareSession(type: String, text: String) {
+        startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).apply {
+            this.type = type
+            putExtra(Intent.EXTRA_TEXT, text)
+        }, "Compartilhar diagnóstico"))
     }
 
     private fun requiredPermissions(): Array<String> =
@@ -343,6 +415,20 @@ class BleDiagnosticActivity : Activity() {
         try { adapter?.bluetoothLeScanner?.stopScan(scannerCallback) }
         catch (_: SecurityException) { log("Permissão BLE revogada.") }
         log("Busca encerrada.")
+    }
+
+    private fun disconnectCurrent() {
+        clearConnectionTimeout()
+        clearReadTimeout()
+        readRequested = false
+        readQueue = emptyList()
+        readButton.isEnabled = false
+        val connection = gatt ?: return
+        gatt = null
+        try { connection.disconnect() } catch (_: SecurityException) {
+            log("Permissão de conexão revogada.")
+        } finally { connection.close() }
+        log("Conexão encerrada pelo usuário.")
     }
 
     private fun inspect(address: String) {
