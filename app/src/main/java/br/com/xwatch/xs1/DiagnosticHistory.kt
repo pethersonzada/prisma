@@ -8,21 +8,23 @@ import org.json.JSONObject
 class DiagnosticHistory(context: Context) {
     private val prefs = context.getSharedPreferences("diagnosticos", Context.MODE_PRIVATE)
 
-    fun all(): List<DiagnosticSession> = try {
+    fun all(): List<DiagnosticSession> = allStored().take(retention())
+
+    private fun allStored(): List<DiagnosticSession> = try {
         val array = JSONArray(prefs.getString("sessions", "[]"))
         (0 until array.length()).mapNotNull { index ->
             val item = array.optJSONObject(index) ?: return@mapNotNull null
             val time = item.optLong("time", 0)
             val report = item.optString("report", "")
             if (time <= 0 || report.isBlank() || report.length > 200_000) null else DiagnosticSession(time, BleReportSanitizer.sanitize(report), item.optString("app_version", "desconhecida"))
-        }.take(retention())
+        }.let { DiagnosticHistoryOrder.newestFirst(it, 50, DiagnosticSession::time) }
     } catch (_: Exception) { emptyList() }
 
     fun retention(): Int = prefs.getInt("retention", 20).takeIf { it in listOf(5, 20, 50) } ?: 20
 
     fun setRetention(limit: Int) {
         require(limit in listOf(5, 20, 50))
-        val retained = all().take(limit)
+        val retained = DiagnosticHistoryOrder.newestFirst(allStored(), limit, DiagnosticSession::time)
         prefs.edit().putInt("retention", limit).apply()
         persist(retained)
     }
@@ -30,7 +32,9 @@ class DiagnosticHistory(context: Context) {
     fun save(report: String) {
         val clean = BleReportSanitizer.sanitize(report).take(200_000)
         if (clean.isBlank()) return
-        val sessions = (listOf(DiagnosticSession(System.currentTimeMillis(), clean, BuildConfig.VERSION_NAME)) + all()).take(retention())
+        val sessions = DiagnosticHistoryOrder.newestFirst(
+            listOf(DiagnosticSession(System.currentTimeMillis(), clean, BuildConfig.VERSION_NAME)) + all(),
+            retention(), DiagnosticSession::time)
         persist(sessions)
     }
 
@@ -42,7 +46,9 @@ class DiagnosticHistory(context: Context) {
         val session = DiagnosticSession(timestamp, clean, version.takeIf { it.isNotBlank() } ?: "desconhecida")
         val existing = all()
         if (session in existing) return false
-        persist((listOf(session) + existing).take(retention()))
+        val retained = DiagnosticHistoryOrder.newestFirst(listOf(session) + existing, retention(), DiagnosticSession::time)
+        if (session !in retained) return false
+        persist(retained)
         return true
     }
 

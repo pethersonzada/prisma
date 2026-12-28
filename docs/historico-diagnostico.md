@@ -14,3 +14,9 @@ O histórico permite excluir uma sessão isolada mediante confirmação, sem apa
 A importação JSON de esquema 1 preserva o instante e a versão declarados no arquivo, desde que o instante seja positivo e não ultrapasse 24 horas no futuro, a versão tenha no máximo 64 caracteres e o relatório tenha até 200 mil caracteres. Arquivos repetidos são recusados. Os textos são sanitizados novamente antes de armazenar, inclusive na leitura de sessões antigas. O limite de retenção configurado continua valendo.
 
 Os dados importados são observações externas: não comprovam a identidade do relógio, compatibilidade de firmware ou autenticação BLE.
+
+## Ordem e retenção
+
+As sessões são apresentadas pela data original, da mais recente para a mais antiga. Ao importar um diagnóstico antigo com o histórico cheio, a retenção mantém as sessões de data mais recente; uma importação antiga demais é recusada e não altera as sessões salvas. Isso evita que arquivos antigos substituam sessões recentes apenas por terem sido importados agora.
+
+Ao aumentar o limite de retenção, o aplicativo considera as sessões ainda presentes no armazenamento local, inclusive aquelas que estavam ocultas pelo limite anterior. Sessões já excluídas definitivamente não são recuperadas.
