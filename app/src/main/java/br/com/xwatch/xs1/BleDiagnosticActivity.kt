@@ -587,8 +587,12 @@ class BleDiagnosticActivity : Activity() {
             require(json.optInt("schema", -1) == 1 && json.opt("report") is String) { "Formato não reconhecido" }
             val reportText = json.getString("report")
             require(reportText.isNotBlank() && reportText.length <= 200_000) { "Relatório vazio ou muito grande" }
-            DiagnosticHistory(this).save(reportText)
-            log("Diagnóstico importado e sanitizado. Revise antes de compartilhar.")
+            val timestamp = json.optLong("timestamp_ms", 0)
+            val version = json.optString("app_version", "desconhecida")
+            require(DiagnosticHistory(this).importSession(timestamp, version, reportText)) {
+                "Sessão duplicada ou metadados inválidos"
+            }
+            log("Diagnóstico importado com data original e sanitizado. Revise antes de compartilhar.")
         } catch (_: Exception) {
             log("Não foi possível importar: arquivo inválido, grande ou indisponível.")
         }
