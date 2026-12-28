@@ -109,11 +109,7 @@ class BleDiagnosticActivity : Activity() {
         clearReadTimeout()
         val id = characteristic.uuid.toString().substring(4, 8).lowercase()
         if (status != BluetoothGatt.GATT_SUCCESS) log("Leitura $id falhou: código $status")
-        else when (id) {
-            "2a00" -> log("Nome GAP: " + value.toString(Charsets.UTF_8).take(64).replace(Regex("[\\p{Cntrl}]"), "?"))
-            "2a01" -> if (value.size >= 2) log("Aparência GAP: 0x" + ((value[0].toInt() and 255) or ((value[1].toInt() and 255) shl 8)).toString(16)) else log("Aparência GAP: resposta incompleta")
-            "2a19" -> if (value.size != 1 || (value[0].toInt() and 255) > 100) log("Bateria: resposta inválida") else log("Bateria: " + (value[0].toInt() and 255).toString() + "%")
-        }
+        else StandardGattDecoder.decode(id, value)?.let { log(it) }
         readIndex++
         readNext(connection)
     }
