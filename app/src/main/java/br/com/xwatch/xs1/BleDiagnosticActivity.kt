@@ -174,6 +174,12 @@ class BleDiagnosticActivity : Activity() {
     )
 
         private fun handleConnectionStateChange(connection: BluetoothGatt, status: Int, newState: Int) {
+            // Um callback tardio de uma conexão substituída nunca pode reabrir a sessão.
+            // Feche seu GATT mesmo se o Android informar STATE_CONNECTED depois do cancelamento.
+            if (gatt !== connection) {
+                closeGatt(connection)
+                return
+            }
             if (status == BluetoothGatt.GATT_SUCCESS && newState == BluetoothProfile.STATE_CONNECTED) {
                 if (gatt === connection) log("Conectado. Descobrindo serviços GATT...")
                 if (gatt === connection && connectionState.dispatch(BleConnectionState.Event.CONNECTED)) {
