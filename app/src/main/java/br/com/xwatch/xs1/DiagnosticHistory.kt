@@ -14,8 +14,8 @@ class DiagnosticHistory(context: Context) {
             val item = array.optJSONObject(index) ?: return@mapNotNull null
             val time = item.optLong("time", 0)
             val report = item.optString("report", "")
-            if (time <= 0 || report.isBlank()) null else DiagnosticSession(time, report, item.optString("app_version", "desconhecida"))
-        }
+            if (time <= 0 || report.isBlank() || report.length > 200_000) null else DiagnosticSession(time, BleReportSanitizer.sanitize(report), item.optString("app_version", "desconhecida"))
+        }.take(retention())
     } catch (_: Exception) { emptyList() }
 
     fun retention(): Int = prefs.getInt("retention", 20).takeIf { it in listOf(5, 20, 50) } ?: 20
@@ -23,17 +23,42 @@ class DiagnosticHistory(context: Context) {
     fun setRetention(limit: Int) {
         require(limit in listOf(5, 20, 50))
         val retained = all().take(limit)
-        val json = JSONArray()
-        retained.forEach { json.put(JSONObject().put("time", it.time).put("report", it.report).put("app_version", it.version)) }
-        prefs.edit().putInt("retention", limit).putString("sessions", json.toString()).apply()
+        prefs.edit().putInt("retention", limit).apply()
+        persist(retained)
     }
 
     fun save(report: String) {
         val clean = BleReportSanitizer.sanitize(report).take(200_000)
         if (clean.isBlank()) return
         val sessions = (listOf(DiagnosticSession(System.currentTimeMillis(), clean, BuildConfig.VERSION_NAME)) + all()).take(retention())
+        persist(sessions)
+    }
+
+    /** Imports a validated session without trusting embedded metadata or identifiers. */
+    fun importSession(timestamp: Long, version: String, report: String): Boolean {
+        if (!DiagnosticImportPolicy.valid(timestamp, version, report, System.currentTimeMillis())) return false
+        val clean = BleReportSanitizer.sanitize(report)
+        if (clean.isBlank()) return false
+        val session = DiagnosticSession(timestamp, clean, version.takeIf { it.isNotBlank() } ?: "desconhecida")
+        val existing = all()
+        if (session in existing) return false
+        persist((listOf(session) + existing).take(retention()))
+        return true
+    }
+
+    /** Deletes one exact stored session, leaving other sessions untouched. */
+    fun delete(session: DiagnosticSession): Boolean {
+        val sessions = all().toMutableList()
+        if (!sessions.remove(session)) return false
+        persist(sessions)
+        return true
+    }
+
+    private fun persist(sessions: List<DiagnosticSession>) {
         val json = JSONArray()
-        sessions.forEach { json.put(JSONObject().put("time", it.time).put("report", it.report).put("app_version", it.version)) }
+        sessions.forEach {
+            json.put(JSONObject().put("time", it.time).put("report", it.report).put("app_version", it.version))
+        }
         prefs.edit().putString("sessions", json.toString()).apply()
     }
 

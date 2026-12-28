@@ -395,8 +395,8 @@ class BleDiagnosticActivity : Activity() {
             return
         }
         val format = SimpleDateFormat("dd/MM/yyyy HH:mm:ss", Locale.getDefault())
-        val labels = sessions.map { format.format(Date(it.time)) }.toTypedArray()
-        AlertDialog.Builder(this).setTitle("Sessões salvas")
+        val labels = sessions.map { "${format.format(Date(it.time))} | app ${it.version.take(32)}" }.toTypedArray()
+        AlertDialog.Builder(this).setTitle("Sessões salvas (${sessions.size}/${history.retention()})")
             .setItems(labels) { _, index -> showSession(sessions[index]) }
             .setNeutralButton("Limpar histórico") { _, _ ->
                 AlertDialog.Builder(this).setMessage("Excluir todas as sessões salvas neste aparelho?")
@@ -409,8 +409,22 @@ class BleDiagnosticActivity : Activity() {
         AlertDialog.Builder(this).setTitle("Sessão salva")
             .setMessage(session.report)
             .setPositiveButton("Compartilhar TXT") { _, _ -> shareSession("text/plain", session.report) }
-            .setNeutralButton("Compartilhar JSON") { _, _ -> shareSession("application/json", session.json()) }
-            .setNegativeButton("Comparar com sessão atual") { _, _ -> compareWithCurrent(session) }.show()
+            .setNeutralButton("Mais ações") { _, _ ->
+                AlertDialog.Builder(this).setTitle("Ações da sessão")
+                    .setItems(arrayOf("Compartilhar JSON", "Comparar com sessão atual", "Excluir esta sessão")) { _, option ->
+                        when (option) {
+                            0 -> shareSession("application/json", session.json())
+                            1 -> compareWithCurrent(session)
+                            2 -> AlertDialog.Builder(this)
+                                .setMessage("Excluir apenas esta sessão salva?")
+                                .setNegativeButton("Cancelar", null)
+                                .setPositiveButton("Excluir") { _, _ ->
+                                    DiagnosticHistory(this).delete(session)
+                                }.show()
+                        }
+                    }.show()
+            }
+            .setNegativeButton("Fechar", null).show()
     }
 
     private fun compareWithCurrent(session: DiagnosticSession) {
@@ -573,8 +587,12 @@ class BleDiagnosticActivity : Activity() {
             require(json.optInt("schema", -1) == 1 && json.opt("report") is String) { "Formato não reconhecido" }
             val reportText = json.getString("report")
             require(reportText.isNotBlank() && reportText.length <= 200_000) { "Relatório vazio ou muito grande" }
-            DiagnosticHistory(this).save(reportText)
-            log("Diagnóstico importado e sanitizado. Revise antes de compartilhar.")
+            val timestamp = json.optLong("timestamp_ms", 0)
+            val version = json.optString("app_version", "desconhecida")
+            require(DiagnosticHistory(this).importSession(timestamp, version, reportText)) {
+                "Sessão duplicada ou metadados inválidos"
+            }
+            log("Diagnóstico importado com data original e sanitizado. Revise antes de compartilhar.")
         } catch (_: Exception) {
             log("Não foi possível importar: arquivo inválido, grande ou indisponível.")
         }
