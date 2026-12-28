@@ -196,6 +196,7 @@ class BleDiagnosticActivity : Activity() {
                         gatt = null
                         connectionState.dispatch(BleConnectionState.Event.CLOSED)
                         closeGatt(connection)
+                        updateReconnectButton()
                     }
                 }
             } else {
