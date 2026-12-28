@@ -5,6 +5,7 @@ object BleReportSanitizer {
 
     fun sanitize(text: String): String =
         text.replace(bluetoothAddress, "[ENDEREÇO BLE OCULTO]")
-            .replace(Regex("(?m)^Encontrado: .*? \\|"), "Encontrado: [NOME OCULTO] |")
+            .replace(Regex("""(?m)^Encontrado: .* \| \[ENDEREÇO BLE OCULTO\] \| RSSI """),
+                "Encontrado: [NOME OCULTO] | [ENDEREÇO BLE OCULTO] | RSSI ")
             .replace(Regex("(?m)^Nome GAP:.*$"), "Nome GAP: [NOME OCULTO]")
 }

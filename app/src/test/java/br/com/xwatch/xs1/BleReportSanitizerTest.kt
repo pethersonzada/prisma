@@ -19,7 +19,7 @@ class BleReportSanitizerTest {
     }
 
     @Test fun hidesNamesFromScanAndGap() {
-        val report = "Encontrado: Relógio do Miguel | AA:BB:CC:DD:EE:FF | RSSI -42\nNome GAP: Miguel"
+        val report = "Encontrado: Relógio | de Miguel | AA:BB:CC:DD:EE:FF | RSSI -42\nNome GAP: Miguel"
         val result = BleReportSanitizer.sanitize(report)
         assertFalse(result.contains("Miguel"))
         assertTrue(result.contains("Encontrado: [NOME OCULTO] |"))

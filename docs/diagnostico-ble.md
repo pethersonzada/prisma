@@ -16,7 +16,7 @@ Levantar evidências sobre a interface Bluetooth Low Energy do relógio antes de
 - UUID dos serviços e características GATT, e flags de propriedades.
 - Estado e códigos de erro da descoberta.
 
-O relatório compartilhado substitui endereços MAC por um marcador. Ainda assim, revise nomes de dispositivos e quaisquer dados pessoais antes de publicar. Nenhum dado é enviado automaticamente para servidores.
+O relatório compartilhado substitui endereços MAC e nomes de dispositivos por marcadores. Revise o relatório antes de publicar, pois outros identificadores podem aparecer. Nenhum dado é enviado automaticamente para servidores.
 
 ## Limitações e segurança
 - A enumeração inicial apresenta metadados GATT. Com autorização no botão específico, o app lê nome, aparência e bateria quando disponíveis. **Não escreve, não inicia DFU e não grava flash**.
@@ -30,4 +30,4 @@ Com o relatório do relógio real, classificar os serviços identificados, compa
 
 ## Leituras padronizadas sob demanda
 
-Após conectar ao XS-1 e descobrir os serviços, o botão **Ler nome, aparência e bateria** permite solicitar exclusivamente as características GATT padronizadas `0x2A00`, `0x2A01` e `0x2A19`, quando presentes e marcadas como READ. O aplicativo processa uma leitura por vez, com limite de 8 segundos por resposta, e encerra a conexão ao terminar. A enumeração inicial continua sem leitura de valores. Nenhum comando é enviado às características proprietárias `0x0AF0`. O relatório compartilhado oculta endereços BLE, mas o nome GAP pode conter texto escolhido pelo proprietário: revise antes de divulgar.
+Após conectar ao XS-1 e descobrir os serviços, o botão **Ler nome, aparência e bateria** permite solicitar exclusivamente as características GATT padronizadas `0x2A00`, `0x2A01` e `0x2A19`, quando presentes e marcadas como READ. O aplicativo processa uma leitura por vez, com limite de 8 segundos por resposta, e encerra a conexão ao terminar. A enumeração inicial continua sem leitura de valores. Nenhum comando é enviado às características proprietárias `0x0AF0`. O relatório compartilhado oculta endereços BLE e o nome GAP; revise o conteúdo antes de divulgar.
