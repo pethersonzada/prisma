@@ -89,7 +89,7 @@ jobs:
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
           set -euo pipefail
-          gradle --no-daemon :app:assembleRelease -PreleaseVersion="$VERSION" -PreleaseCode="$VERSION_CODE"
+          gradle --no-daemon :app:testReleaseUnitTest :app:assembleRelease -PreleaseVersion="$VERSION" -PreleaseCode="$VERSION_CODE"
       - name: Validar assinatura e gerar checksum
         run: |
           set -euo pipefail
