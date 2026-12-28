@@ -151,6 +151,8 @@ object AppUpdater {
         } else initial
         try {
             require(conn.responseCode == 200) { "Download retornou HTTP ${conn.responseCode}" }
+            val announcedSize = conn.contentLengthLong
+            require(announcedSize <= 0 || announcedSize == release.size) { "Tamanho anunciado do APK diverge da release" }
             val digest = MessageDigest.getInstance("SHA-256")
             var bytes = 0L
             conn.inputStream.use { input ->
