@@ -5,11 +5,11 @@ import android.content.Intent
 import android.net.Uri
 import androidx.core.content.FileProvider
 import org.json.JSONArray
-import org.json.JSONObject
 import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
 import java.security.MessageDigest
+import android.provider.Settings
 
 data class AppRelease(val tag: String, val notes: String, val assetId: Long, val digest: String, val size: Long)
 
@@ -44,7 +44,7 @@ object AppUpdater {
             .sortedWith { a, b ->
                 val x = version(a.optString("tag_name"))!!
                 val y = version(b.optString("tag_name"))!!
-                (0..3).firstNotNullOfOrNull { i -> (y[i] - x[i]).takeIf { it != 0 } } ?: 0
+                (0..3).firstNotNullOfOrNull { i -> y[i].compareTo(x[i]).takeIf { it != 0 } } ?: 0
             }
             .firstNotNullOfOrNull { release ->
                 val assets = release.optJSONArray("assets") ?: JSONArray()
@@ -71,7 +71,22 @@ object AppUpdater {
             "Release sem checksum SHA-256 verificável"
         }
         val target = File(context.cacheDir, "atualizacao-xs1.apk")
-        val conn = request("$API/releases/assets/${release.assetId}", token, "application/octet-stream")
+        val initial = request("$API/releases/assets/${release.assetId}", token, "application/octet-stream")
+        initial.instanceFollowRedirects = false
+        val status = initial.responseCode
+        val conn = if (status in 300..399) {
+            val destination = URL(initial.getHeaderField("Location") ?: error("Redirecionamento sem destino"))
+            require(destination.protocol == "https" &&
+                (destination.host == "github.com" || destination.host.endsWith(".githubusercontent.com"))) {
+                "Redirecionamento de download não autorizado"
+            }
+            initial.disconnect()
+            (destination.openConnection() as HttpURLConnection).apply {
+                connectTimeout = 15000
+                readTimeout = 30000
+                instanceFollowRedirects = false
+            }
+        } else initial
         try {
             require(conn.responseCode == 200) { "Download retornou HTTP ${conn.responseCode}" }
             val digest = MessageDigest.getInstance("SHA-256")
@@ -101,6 +116,11 @@ object AppUpdater {
     }
 
     fun install(context: Context, uri: Uri) {
+        if (!context.packageManager.canRequestPackageInstalls()) {
+            context.startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                Uri.parse("package:${context.packageName}")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            throw IllegalStateException("Autorize a instalação e tente novamente.")
+        }
         val intent = Intent(Intent.ACTION_VIEW).apply {
             setDataAndType(uri, "application/vnd.android.package-archive")
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
