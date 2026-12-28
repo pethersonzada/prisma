@@ -116,6 +116,12 @@ object AppUpdater {
             (url.host == "github.com" || url.host == "objects.githubusercontent.com" || url.host == "release-assets.githubusercontent.com") &&
             (url.port == -1 || url.port == 443) && url.userInfo == null
 
+    internal fun validReleaseMetadata(release: AppRelease, installedTag: String): Boolean =
+        isNewer(release.tag, installedTag) && release.assetId > 0 &&
+            release.size in 1..200_000_000L &&
+            release.digest.startsWith("sha256:") &&
+            release.digest.removePrefix("sha256:").matches(Regex("[a-fA-F0-9]{64}"))
+
     fun download(context: Context, release: AppRelease, progress: (Long, Long) -> Unit): Uri {
         require(version(release.tag) != null) { "Tag de atualização inválida" }
         require(isNewer(release.tag)) { "A release não é superior à versão instalada" }
