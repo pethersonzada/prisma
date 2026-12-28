@@ -17,6 +17,8 @@ import java.util.concurrent.Executors
 class MainActivity : Activity() {
     private val executor = Executors.newSingleThreadExecutor()
     private var selectedRelease: AppRelease? = null
+    private var lookupGeneration = 0
+    private var destroyed = false
     private fun dp(value: Int) = (value * resources.displayMetrics.density).toInt()
     private fun styleButton(button: Button, primary: Boolean = false) {
         button.isAllCaps = false
@@ -69,12 +71,14 @@ class MainActivity : Activity() {
         styleButton(download)
 
         channels.setOnCheckedChangeListener { _, checkedId ->
+            lookupGeneration++
             preferences.edit().putBoolean("experimental", checkedId == 102).apply()
             selectedRelease = null
             download.isEnabled = false
             result.text = "Verifique as atualizações do canal selecionado."
         }
         check.setOnClickListener {
+            val generation = ++lookupGeneration
             selectedRelease = null
             download.isEnabled = false
             check.isEnabled = false
@@ -84,7 +88,7 @@ class MainActivity : Activity() {
                 try {
                     val release = AppUpdater.latest(experimental)
                     runOnUiThread {
-                        if ((channels.checkedRadioButtonId == 102) != experimental) {
+                        if (destroyed || generation != lookupGeneration || (channels.checkedRadioButtonId == 102) != experimental) {
                             check.isEnabled = true
                             return@runOnUiThread
                         }
@@ -100,6 +104,7 @@ class MainActivity : Activity() {
                     }
                 } catch (e: Exception) {
                     runOnUiThread {
+                        if (destroyed || generation != lookupGeneration) return@runOnUiThread
                         result.text = "Erro na consulta: ${e.message}"
                         check.isEnabled = true
                     }
@@ -116,9 +121,10 @@ class MainActivity : Activity() {
             executor.execute {
                 try {
                     val uri = AppUpdater.download(this, release) { current, total ->
-                        runOnUiThread { result.text = "Download: $current / $total bytes" }
+                        runOnUiThread { if (!destroyed) result.text = "Download: $current / $total bytes" }
                     }
                     runOnUiThread {
+                        if (destroyed) return@runOnUiThread
                         try {
                             AppUpdater.install(this, uri)
                             result.text = "Download validado. Confirme a instalação no Android."
@@ -132,6 +138,7 @@ class MainActivity : Activity() {
                     }
                 } catch (e: Exception) {
                     runOnUiThread {
+                        if (destroyed) return@runOnUiThread
                         result.text = "Atualização interrompida: ${e.message}"
                         download.isEnabled = true
                         check.isEnabled = true
@@ -183,6 +190,8 @@ class MainActivity : Activity() {
     }
 
     override fun onDestroy() {
+        destroyed = true
+        lookupGeneration++
         executor.shutdownNow()
         super.onDestroy()
     }
