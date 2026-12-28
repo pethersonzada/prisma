@@ -207,11 +207,10 @@ class BleDiagnosticActivity : Activity() {
             }
         }
         private fun handleServicesDiscovered(connection: BluetoothGatt, status: Int) {
-            runOnUiThread {
-                if (gatt !== connection) return@runOnUiThread
+                if (gatt !== connection) return
                 clearConnectionTimeout()
                 if (status == BluetoothGatt.GATT_SUCCESS) {
-                    if (!connectionState.dispatch(BleConnectionState.Event.SERVICES_READY)) return@runOnUiThread
+                    if (!connectionState.dispatch(BleConnectionState.Event.SERVICES_READY)) return
                     log("Serviços GATT: " + connection.services.size)
                     connection.services.forEach { service ->
                         log("Serviço: " + service.uuid.toString() + " | " + GattServiceClassifier.describe(service.uuid))
@@ -234,7 +233,6 @@ class BleDiagnosticActivity : Activity() {
                     readButton.isEnabled = readQueue.isNotEmpty()
                     log("Leituras padronizadas disponíveis: " + readQueue.size + ". Use o botão para autorizar.")
                 } else finishRead(connection)
-            }
         }
 
     override fun onCreate(savedInstanceState: Bundle?) {
