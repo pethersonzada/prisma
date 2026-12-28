@@ -42,7 +42,11 @@ class BleDiagnosticActivity : Activity() {
     private var readQueue = emptyList<BluetoothGattCharacteristic>()
     private var readTimeout: Runnable? = null
     private lateinit var readButton: Button
-    private val safeUuids = listOf("00002a00", "00002a01", "00002a19")
+    private val safeUuids = listOf(
+        UUID.fromString("00001800-0000-1000-8000-00805f9b34fb") to UUID.fromString("00002a00-0000-1000-8000-00805f9b34fb"),
+        UUID.fromString("00001800-0000-1000-8000-00805f9b34fb") to UUID.fromString("00002a01-0000-1000-8000-00805f9b34fb"),
+        UUID.fromString("0000180f-0000-1000-8000-00805f9b34fb") to UUID.fromString("00002a19-0000-1000-8000-00805f9b34fb")
+    )
 
     private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
     private fun clearReadTimeout() { readTimeout?.let { handler.removeCallbacks(it) }; readTimeout = null }
@@ -69,7 +73,7 @@ class BleDiagnosticActivity : Activity() {
         } catch (_: SecurityException) { log("Permissão revogada durante leitura."); finishRead(connection) }
     }
     private fun recordRead(connection: BluetoothGatt, characteristic: BluetoothGattCharacteristic, value: ByteArray, status: Int) {
-        if (gatt !== connection || !readRequested || readIndex >= readQueue.size || readQueue[readIndex].uuid != characteristic.uuid) return
+        if (gatt !== connection || !readRequested || readIndex >= readQueue.size || readQueue[readIndex] !== characteristic) return
         clearReadTimeout()
         val id = characteristic.uuid.toString().substring(4, 8).lowercase()
         if (status != BluetoothGatt.GATT_SUCCESS) log("Leitura $id falhou: código $status")
@@ -148,6 +152,10 @@ class BleDiagnosticActivity : Activity() {
                 runOnUiThread {
                     if (gatt === connection) {
                         clearConnectionTimeout()
+                        clearReadTimeout()
+                        readRequested = false
+                        readQueue = emptyList()
+                        readButton.isEnabled = false
                         gatt = null
                         log("Conexão encerrada. Código: " + status)
                     }
@@ -180,9 +188,9 @@ class BleDiagnosticActivity : Activity() {
                 } else log("Falha ao descobrir serviços: " + status)
                 if (status == BluetoothGatt.GATT_SUCCESS) {
                     readQueue = connection.services.flatMap { it.characteristics }.filter { ch ->
-                        ch.uuid.toString().substring(0, 8).lowercase() in safeUuids &&
+                        (ch.service.uuid to ch.uuid) in safeUuids &&
                             ch.properties and BluetoothGattCharacteristic.PROPERTY_READ != 0
-                    }.sortedBy { safeUuids.indexOf(it.uuid.toString().substring(0, 8).lowercase()) }
+                    }.sortedBy { safeUuids.indexOf(it.service.uuid to it.uuid) }
                     readButton.isEnabled = readQueue.isNotEmpty()
                     log("Leituras padronizadas disponíveis: " + readQueue.size + ". Use o botão para autorizar.")
                 } else finishRead(connection)
