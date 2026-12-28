@@ -1,6 +1,7 @@
 package br.com.xwatch.xs1
 
 import android.app.Activity
+import android.content.Intent
 import android.os.Bundle
 import android.widget.Button
 import android.widget.LinearLayout
@@ -89,6 +90,10 @@ class MainActivity : Activity() {
                 }
             }
         }
+        layout.addView(Button(this).apply {
+            text = "Diagnóstico BLE do relógio"
+            setOnClickListener { startActivity(Intent(this@MainActivity, BleDiagnosticActivity::class.java)) }
+        })
         layout.addView(title)
         layout.addView(info)
         layout.addView(channels)
