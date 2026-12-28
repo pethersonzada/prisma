@@ -246,6 +246,26 @@ class BleDiagnosticActivity : Activity() {
                             }
                         }
                     }
+                    val vendorServices = connection.services.filter { service ->
+                        service.uuid.toString().substring(4, 8).lowercase() !in
+                            setOf("1800", "1801", "180a", "180f", "1805", "1812", "180d", "181a")
+                    }
+                    log("Serviços fora do conjunto padrão conhecido: ${vendorServices.size}.")
+                    vendorServices.forEach { service ->
+                        val readable = service.characteristics.count {
+                            it.properties and BluetoothGattCharacteristic.PROPERTY_READ != 0
+                        }
+                        val writable = service.characteristics.count {
+                            it.properties and (BluetoothGattCharacteristic.PROPERTY_WRITE or
+                                BluetoothGattCharacteristic.PROPERTY_WRITE_NO_RESPONSE) != 0
+                        }
+                        val notifying = service.characteristics.count {
+                            it.properties and (BluetoothGattCharacteristic.PROPERTY_NOTIFY or
+                                BluetoothGattCharacteristic.PROPERTY_INDICATE) != 0
+                        }
+                        log("Mapa de capacidades ${service.uuid}: leitura=$readable, escrita=$writable, notificações=$notifying.")
+                    }
+                    log("Capacidades identificadas não comprovam protocolo, autenticação nem acesso ao firmware.")
                     log("Apenas metadados. Nenhuma leitura de valor ou escrita realizada.")
                 } else log("Falha ao descobrir serviços: " + status)
                 if (status == BluetoothGatt.GATT_SUCCESS) {
