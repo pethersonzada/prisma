@@ -9,7 +9,7 @@
 | Bootloader atual | Desconhecido | Documentação pública ou observação segura do processo de inicialização |
 | Protocolo de atualização | Não verificado | Tráfego autorizado e documentação, sem disparar DFU |
 | Caminho de recuperação | Não comprovado | Procedimento reproduzível, equipamentos e validação |
-| Serviços BLE do XS-1 real | Aguardando relatório | Exportação do diagnóstico Android |
+| Serviços BLE do XS-1 real | Enumerados no relato do proprietário | [Relatório e limites das observações](evidencias-xs1-ble-real.md) |
 
 ## Fases e critérios de avanço
 
