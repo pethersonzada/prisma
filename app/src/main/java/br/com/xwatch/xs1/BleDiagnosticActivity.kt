@@ -330,6 +330,27 @@ class BleDiagnosticActivity : Activity() {
             styleButton(this)
             setOnClickListener { showHistory() }
         })
+        addSpace(10)
+        root.addView(Button(this).apply {
+            text = "Retenção do histórico"
+            styleButton(this)
+            setOnClickListener {
+                val history = DiagnosticHistory(this@BleDiagnosticActivity)
+                val limits = intArrayOf(5, 20, 50)
+                val selected = limits.indexOf(history.retention())
+                AlertDialog.Builder(this@BleDiagnosticActivity).setTitle("Sessões mantidas")
+                    .setSingleChoiceItems(arrayOf("5 sessões", "20 sessões", "50 sessões"), selected) { dialog, index ->
+                        val limit = limits[index]
+                        if (history.all().size > limit) {
+                            AlertDialog.Builder(this@BleDiagnosticActivity)
+                                .setMessage("A redução excluirá as sessões mais antigas. Continuar?")
+                                .setNegativeButton("Cancelar", null)
+                                .setPositiveButton("Confirmar") { _, _ -> history.setRetention(limit) }.show()
+                        } else history.setRetention(limit)
+                        dialog.dismiss()
+                    }.setNegativeButton("Cancelar", null).show()
+            }
+        })
         addSpace(16)
         root.addView(TextView(this).apply { text = "Dispositivos encontrados"; textSize = 18f; setTextColor(Color.rgb(19, 43, 60)); setTypeface(null, Typeface.BOLD) })
         addSpace(8)
