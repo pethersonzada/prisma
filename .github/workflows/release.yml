@@ -11,6 +11,11 @@ on:
         description: "Número inteiro crescente do Android"
         required: true
         type: string
+      substituir_release:
+        description: "Substituir release existente (ex.: remover publicação feita pelo bot)"
+        required: true
+        default: false
+        type: boolean
       channel:
         description: "Canal de distribuição"
         required: true
@@ -20,7 +25,7 @@ on:
           - stable
 
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
   group: publicacao-android
@@ -96,15 +101,25 @@ jobs:
           cp "$APK" "dist/xwatch-xs1-$TAG.apk"
           cd dist
           sha256sum "xwatch-xs1-$TAG.apk" > SHA256SUMS.txt
-      - name: Publicar release privada
+      - name: Publicar release com identidade do proprietário
         env:
-          GH_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ secrets.XWATCH_RELEASE_TOKEN }}
           CHANNEL: ${{ inputs.channel }}
+          REPLACE: ${{ inputs.substituir_release }}
         run: |
           set -euo pipefail
-          if gh release view "$TAG" >/dev/null 2>&1; then
-            echo "::error::A tag $TAG já possui release. Publicação cancelada."
+          [[ -n "$GH_TOKEN" ]] || { echo "::error::Falta o secret XWATCH_RELEASE_TOKEN."; exit 1; }
+          ACTOR="$(gh api user --jq .login)"
+          [[ "$ACTOR" == "pethersonzada" ]] || {
+            echo "::error::O token pertence a $ACTOR, não a pethersonzada."
             exit 1
+          }
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            [[ "$REPLACE" == "true" ]] || {
+              echo "::error::Release existente. Marque substituir_release para recriá-la."
+              exit 1
+            }
+            gh release delete "$TAG" --yes --cleanup-tag
           fi
           FLAGS=()
           if [[ "$CHANNEL" == "experimental" ]]; then FLAGS+=(--prerelease); else FLAGS+=(--latest); fi
