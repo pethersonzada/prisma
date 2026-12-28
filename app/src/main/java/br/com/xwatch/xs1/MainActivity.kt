@@ -52,12 +52,12 @@ class MainActivity : Activity() {
             setTextColor(Color.rgb(80, 99, 112))
         }
         val channels = RadioGroup(this).apply { orientation = RadioGroup.HORIZONTAL }
-        val stable = RadioButton(this).apply { text = "Estável"; id = 101 }
-        val beta = RadioButton(this).apply { text = "Experimental"; id = 102 }
+        val stable = RadioButton(this).apply { text = "Estável"; id = R.id.update_channel_stable }
+        val beta = RadioButton(this).apply { text = "Experimental"; id = R.id.update_channel_experimental }
         channels.addView(stable)
         channels.addView(beta)
         val preferences = getSharedPreferences("atualizacoes", MODE_PRIVATE)
-        channels.check(if (preferences.getBoolean("experimental", BuildConfig.VERSION_NAME.contains("-beta."))) 102 else 101)
+        channels.check(if (preferences.getBoolean("experimental", BuildConfig.VERSION_NAME.contains("-beta."))) R.id.update_channel_experimental else R.id.update_channel_stable)
         val result = TextView(this).apply {
             text = "Nenhuma consulta realizada."
             textSize = 14f
@@ -72,9 +72,10 @@ class MainActivity : Activity() {
 
         channels.setOnCheckedChangeListener { _, checkedId ->
             lookupGeneration++
-            preferences.edit().putBoolean("experimental", checkedId == 102).apply()
+            preferences.edit().putBoolean("experimental", checkedId == R.id.update_channel_experimental).apply()
             selectedRelease = null
             download.isEnabled = false
+            check.isEnabled = true
             result.text = "Verifique as atualizações do canal selecionado."
         }
         check.setOnClickListener {
@@ -83,13 +84,12 @@ class MainActivity : Activity() {
             download.isEnabled = false
             check.isEnabled = false
             result.text = "Consultando releases..."
-            val experimental = channels.checkedRadioButtonId == 102
+            val experimental = channels.checkedRadioButtonId == R.id.update_channel_experimental
             executor.execute {
                 try {
                     val release = AppUpdater.latest(experimental)
                     runOnUiThread {
-                        if (destroyed || generation != lookupGeneration || (channels.checkedRadioButtonId == 102) != experimental) {
-                            check.isEnabled = true
+                        if (destroyed || generation != lookupGeneration || (channels.checkedRadioButtonId == R.id.update_channel_experimental) != experimental) {
                             return@runOnUiThread
                         }
                         selectedRelease = release

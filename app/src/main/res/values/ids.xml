@@ -1,0 +1,4 @@
+<resources>
+    <item name="update_channel_stable" type="id" />
+    <item name="update_channel_experimental" type="id" />
+</resources>

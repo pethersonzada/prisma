@@ -23,7 +23,7 @@ object AppUpdater {
         (URL(url).openConnection() as HttpURLConnection).apply {
             connectTimeout = 15000
             readTimeout = 30000
-            instanceFollowRedirects = true
+            instanceFollowRedirects = false
             setRequestProperty("Accept", accept)
             setRequestProperty("X-GitHub-Api-Version", "2022-11-28")
         }
@@ -122,12 +122,15 @@ object AppUpdater {
         initial.instanceFollowRedirects = false
         val status = initial.responseCode
         val conn = if (status in 300..399) {
-            val destination = URL(initial.getHeaderField("Location") ?: error("Redirecionamento sem destino"))
-            require(destination.protocol == "https" &&
-                (destination.host == "github.com" || destination.host.endsWith(".githubusercontent.com"))) {
-                "Redirecionamento de download não autorizado"
-            }
-            initial.disconnect()
+            val destination = try {
+                val url = URL(initial.getHeaderField("Location") ?: error("Redirecionamento sem destino"))
+                require(url.protocol == "https" &&
+                    (url.host == "github.com" || url.host.endsWith(".githubusercontent.com")) &&
+                    (url.port == -1 || url.port == 443) && url.userInfo == null) {
+                    "Redirecionamento de download não autorizado"
+                }
+                url
+            } finally { initial.disconnect() }
             (destination.openConnection() as HttpURLConnection).apply {
                 connectTimeout = 15000
                 readTimeout = 30000

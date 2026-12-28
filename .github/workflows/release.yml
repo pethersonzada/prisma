@@ -11,11 +11,6 @@ on:
         description: "Número inteiro crescente do Android"
         required: true
         type: string
-      substituir_release:
-        description: "Substituir release existente (ex.: remover publicação feita pelo bot)"
-        required: true
-        default: false
-        type: boolean
       channel:
         description: "Canal de distribuição"
         required: true
@@ -42,6 +37,7 @@ jobs:
           CHANNEL: ${{ inputs.channel }}
         run: |
           set -euo pipefail
+          [[ "$GITHUB_REF" == "refs/heads/main" ]] || { echo "::error::Selecione a branch main."; exit 1; }
           if [[ "$CHANNEL" == "stable" ]]; then
             [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || exit 1
           else
@@ -53,6 +49,11 @@ jobs:
           echo "VERSION_CODE=$CODE" >> "$GITHUB_ENV"
       - name: Obter código
         uses: actions/checkout@v4
+      - name: Verificar se a tag já existe
+        run: |
+          set -euo pipefail
+          EXISTING="$(git ls-remote --tags origin "refs/tags/$TAG")"
+          [[ -z "$EXISTING" ]] || { echo "::error::A tag já existe; escolha outra versão."; exit 1; }
       - name: Configurar Java
         uses: actions/setup-java@v4
         with:
@@ -89,7 +90,7 @@ jobs:
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
           set -euo pipefail
-          gradle --no-daemon :app:testReleaseUnitTest :app:assembleRelease -PreleaseVersion="$VERSION" -PreleaseCode="$VERSION_CODE"
+          gradle --no-daemon :app:testReleaseUnitTest :app:lintRelease :app:assembleRelease -PreleaseVersion="$VERSION" -PreleaseCode="$VERSION_CODE"
       - name: Validar assinatura e gerar checksum
         run: |
           set -euo pipefail
@@ -105,7 +106,6 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.XWATCH_RELEASE_TOKEN }}
           CHANNEL: ${{ inputs.channel }}
-          REPLACE: ${{ inputs.substituir_release }}
         run: |
           set -euo pipefail
           [[ -n "$GH_TOKEN" ]] || { echo "::error::Falta o secret XWATCH_RELEASE_TOKEN."; exit 1; }
@@ -115,11 +115,8 @@ jobs:
             exit 1
           }
           if gh release view "$TAG" >/dev/null 2>&1; then
-            [[ "$REPLACE" == "true" ]] || {
-              echo "::error::Release existente. Marque substituir_release para recriá-la."
-              exit 1
-            }
-            gh release delete "$TAG" --yes --cleanup-tag
+            echo "::error::A release já existe; escolha outra versão."
+            exit 1
           fi
           FLAGS=()
           if [[ "$CHANNEL" == "experimental" ]]; then FLAGS+=(--prerelease); else FLAGS+=(--latest); fi

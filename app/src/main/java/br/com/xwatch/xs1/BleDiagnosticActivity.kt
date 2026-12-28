@@ -2,7 +2,9 @@ package br.com.xwatch.xs1
 
 import android.Manifest
 import android.app.Activity
+import android.app.AlertDialog
 import android.bluetooth.BluetoothDevice
+import android.bluetooth.BluetoothAdapter
 import android.bluetooth.BluetoothGatt
 import android.bluetooth.BluetoothGattCallback
 import android.bluetooth.BluetoothGattCharacteristic
@@ -11,6 +13,9 @@ import android.bluetooth.BluetoothProfile
 import android.bluetooth.le.ScanCallback
 import android.bluetooth.le.ScanResult
 import android.content.Intent
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
@@ -20,6 +25,9 @@ import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
+import androidx.core.content.FileProvider
+import androidx.core.content.ContextCompat
+import java.io.File
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
@@ -40,6 +48,17 @@ class BleDiagnosticActivity : Activity() {
     private lateinit var devices: LinearLayout
     private lateinit var scanButton: Button
     private var scanning = false
+    private var receiverRegistered = false
+    private val bluetoothStateReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            if (intent.action == BluetoothAdapter.ACTION_STATE_CHANGED &&
+                intent.getIntExtra(BluetoothAdapter.EXTRA_STATE, BluetoothAdapter.ERROR) == BluetoothAdapter.STATE_OFF) {
+                stopScan()
+                disconnectCurrent()
+                log("Bluetooth desligado. Ative novamente para iniciar outra busca.")
+            }
+        }
+    }
     private var scanGeneration = 0
     private var scanTimeout: Runnable? = null
     private var gatt: BluetoothGatt? = null
@@ -56,13 +75,16 @@ class BleDiagnosticActivity : Activity() {
     )
 
     private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
+    private fun closeGatt(connection: BluetoothGatt?) {
+        try { connection?.close() } catch (_: SecurityException) { /* Permissão revogada. */ }
+    }
     private fun clearReadTimeout() { readTimeout?.let { handler.removeCallbacks(it) }; readTimeout = null }
     private fun finishRead(connection: BluetoothGatt) {
         clearReadTimeout()
         readRequested = false
         readQueue = emptyList()
         readButton.isEnabled = false
-        try { connection.disconnect() } catch (_: SecurityException) { connection.close() }
+        try { connection.disconnect() } catch (_: SecurityException) { closeGatt(connection) }
     }
     private fun readNext(connection: BluetoothGatt) {
         if (gatt !== connection || !readRequested) return
@@ -120,7 +142,7 @@ class BleDiagnosticActivity : Activity() {
                     foundNames[address] = name
                     log("Encontrado: " + name + " | " + address + " | RSSI " + result.rssi)
                     val button = Button(this@BleDiagnosticActivity).apply {
-                        text = "Inspecionar " + name + " (" + address + ")"
+                        text = "Inspecionar " + name + " (" + address + ") • RSSI " + result.rssi
                         setOnClickListener { inspect(address) }
                         textSize = 14f
                         isAllCaps = false
@@ -129,9 +151,9 @@ class BleDiagnosticActivity : Activity() {
                     devices.addView(button)
                 } else if (advertisedName != null && advertisedName != foundNames[address]) {
                     foundNames[address] = advertisedName
-                    foundButtons[address]?.text = "Inspecionar " + advertisedName + " (" + address + ")"
                     log("Encontrado: " + advertisedName + " | " + address + " | RSSI " + result.rssi)
                 }
+                foundButtons[address]?.text = "Inspecionar " + foundNames[address] + " (" + address + ") • RSSI " + result.rssi
             }
         }
         override fun onScanFailed(errorCode: Int) {
@@ -155,7 +177,7 @@ class BleDiagnosticActivity : Activity() {
                             clearConnectionTimeout()
                             gatt = null
                             connection.disconnect()
-                            connection.close()
+                            closeGatt(connection)
                         }
                     } catch (_: SecurityException) {
                         log("Permissão de conexão revogada.")
@@ -164,7 +186,7 @@ class BleDiagnosticActivity : Activity() {
                         readRequested = false
                         readButton.isEnabled = false
                         gatt = null
-                        connection.close()
+                        closeGatt(connection)
                     }
                 }
             } else {
@@ -179,7 +201,7 @@ class BleDiagnosticActivity : Activity() {
                         log("Conexão encerrada. Código: " + status)
                     }
                 }
-                connection.close()
+                closeGatt(connection)
             }
         }
         override fun onCharacteristicRead(connection: BluetoothGatt, characteristic: BluetoothGattCharacteristic, value: ByteArray, status: Int) {
@@ -201,6 +223,9 @@ class BleDiagnosticActivity : Activity() {
                             log("  Característica: " + characteristic.uuid.toString() +
                                 " | propriedades: 0x" + characteristic.properties.toString(16) +
                                 " (" + GattPropertyFormatter.describe(characteristic.properties) + ")")
+                            characteristic.descriptors.forEach { descriptor ->
+                                log("    Descritor: " + descriptor.uuid.toString())
+                            }
                         }
                     }
                     log("Apenas metadados. Nenhuma leitura de valor ou escrita realizada.")
@@ -255,6 +280,12 @@ class BleDiagnosticActivity : Activity() {
         addSpace(10)
         root.addView(Button(this).apply { text = "Parar busca"; setOnClickListener { stopScan() }; styleButton(this) })
         addSpace(10)
+        root.addView(Button(this).apply {
+            text = "Desconectar relógio"
+            styleButton(this)
+            setOnClickListener { disconnectCurrent() }
+        })
+        addSpace(10)
         readButton = Button(this).apply {
             text = "Ler nome, aparência e bateria"
             isEnabled = false
@@ -283,6 +314,22 @@ class BleDiagnosticActivity : Activity() {
             }
             styleButton(this)
         })
+        addSpace(10)
+        root.addView(Button(this).apply {
+            text = "Salvar sessão"
+            styleButton(this)
+            setOnClickListener {
+                if (report.isEmpty()) { log("Nenhum evento para salvar."); return@setOnClickListener }
+                DiagnosticHistory(this@BleDiagnosticActivity).save(report.joinToString("\n"))
+                log("Sessão salva no dispositivo, sem nomes ou endereços Bluetooth.")
+            }
+        })
+        addSpace(10)
+        root.addView(Button(this).apply {
+            text = "Histórico e exportação"
+            styleButton(this)
+            setOnClickListener { showHistory() }
+        })
         addSpace(16)
         root.addView(TextView(this).apply { text = "Dispositivos encontrados"; textSize = 18f; setTextColor(Color.rgb(19, 43, 60)); setTypeface(null, Typeface.BOLD) })
         addSpace(8)
@@ -301,12 +348,74 @@ class BleDiagnosticActivity : Activity() {
         }
         root.addView(output)
         setContentView(ScrollView(this).apply { addView(root); applySystemBarInsets() })
+        ContextCompat.registerReceiver(this, bluetoothStateReceiver,
+            IntentFilter(BluetoothAdapter.ACTION_STATE_CHANGED), ContextCompat.RECEIVER_EXPORTED)
+        receiverRegistered = true
+    }
+
+    private fun showHistory() {
+        val history = DiagnosticHistory(this)
+        val sessions = history.all()
+        if (sessions.isEmpty()) {
+            AlertDialog.Builder(this).setMessage("Nenhuma sessão salva.").setPositiveButton("OK", null).show()
+            return
+        }
+        val format = SimpleDateFormat("dd/MM/yyyy HH:mm:ss", Locale.getDefault())
+        val labels = sessions.map { format.format(Date(it.time)) }.toTypedArray()
+        AlertDialog.Builder(this).setTitle("Sessões salvas")
+            .setItems(labels) { _, index -> showSession(sessions[index]) }
+            .setNeutralButton("Limpar histórico") { _, _ ->
+                AlertDialog.Builder(this).setMessage("Excluir todas as sessões salvas neste aparelho?")
+                    .setNegativeButton("Cancelar", null)
+                    .setPositiveButton("Excluir") { _, _ -> history.clear() }.show()
+            }.setNegativeButton("Fechar", null).show()
+    }
+
+    private fun showSession(session: DiagnosticSession) {
+        AlertDialog.Builder(this).setTitle("Sessão salva")
+            .setMessage(session.report)
+            .setPositiveButton("Compartilhar TXT") { _, _ -> shareSession("text/plain", session.report) }
+            .setNeutralButton("Compartilhar JSON") { _, _ -> shareSession("application/json", session.json()) }
+            .setNegativeButton("Comparar com sessão atual") { _, _ -> compareWithCurrent(session) }.show()
+    }
+
+    private fun compareWithCurrent(session: DiagnosticSession) {
+        val previous = GattReportComparison.services(session.report)
+        val currentText = report.joinToString("\n")
+        val current = GattReportComparison.services(currentText)
+        val message = if (previous.isEmpty() || current.isEmpty()) {
+            "Não há serviços observados nas duas sessões. Uma descoberta GATT incompleta não comprova ausência de serviços."
+        } else {
+            val (added, removed) = GattReportComparison.compare(session.report, currentText)
+            "Serviços encontrados apenas na sessão atual:\n${added.sorted().joinToString("\n").ifEmpty { "Nenhum" }}\n\n" +
+                "Serviços encontrados apenas na sessão salva:\n${removed.sorted().joinToString("\n").ifEmpty { "Nenhum" }}\n\n" +
+                "Diferenças podem resultar de uma descoberta incompleta."
+        }
+        AlertDialog.Builder(this).setTitle("Comparação de serviços observados")
+            .setMessage(message).setPositiveButton("OK", null).show()
+    }
+
+    private fun shareSession(type: String, text: String) {
+        try {
+            val suffix = if (type == "application/json") "json" else "txt"
+            val file = File(cacheDir, "diagnostico-xs1.$suffix")
+            file.writeText(text, Charsets.UTF_8)
+            val uri = FileProvider.getUriForFile(this, "${BuildConfig.APPLICATION_ID}.provider", file)
+            startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).apply {
+                this.type = type
+                putExtra(Intent.EXTRA_STREAM, uri)
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }, "Compartilhar diagnóstico"))
+        } catch (_: Exception) {
+            AlertDialog.Builder(this).setMessage("Não foi possível preparar o arquivo para compartilhamento.")
+                .setPositiveButton("OK", null).show()
+        }
     }
 
     private fun requiredPermissions(): Array<String> =
         if (Build.VERSION.SDK_INT >= 31)
             arrayOf(Manifest.permission.BLUETOOTH_SCAN, Manifest.permission.BLUETOOTH_CONNECT)
-        else arrayOf(Manifest.permission.ACCESS_FINE_LOCATION)
+        else arrayOf(Manifest.permission.ACCESS_COARSE_LOCATION, Manifest.permission.ACCESS_FINE_LOCATION)
 
     private fun permitted() = requiredPermissions().all {
         checkSelfPermission(it) == PackageManager.PERMISSION_GRANTED
@@ -345,6 +454,20 @@ class BleDiagnosticActivity : Activity() {
         log("Busca encerrada.")
     }
 
+    private fun disconnectCurrent() {
+        clearConnectionTimeout()
+        clearReadTimeout()
+        readRequested = false
+        readQueue = emptyList()
+        readButton.isEnabled = false
+        val connection = gatt ?: return
+        gatt = null
+        try { connection.disconnect() } catch (_: SecurityException) {
+            log("Permissão de conexão revogada.")
+        } finally { closeGatt(connection) }
+        log("Conexão encerrada pelo usuário.")
+    }
+
     private fun inspect(address: String) {
         if (!permitted()) { requestPermissions(requiredPermissions(), 120); return }
         val device = found[address] ?: return
@@ -355,8 +478,14 @@ class BleDiagnosticActivity : Activity() {
             readRequested = false
             readButton.isEnabled = false
             gatt?.disconnect()
-            gatt?.close()
+            closeGatt(gatt)
             log("Conectando para descobrir serviços: " + address)
+            val bond = when (device.bondState) {
+                BluetoothDevice.BOND_BONDED -> "vinculado ao Android"
+                BluetoothDevice.BOND_BONDING -> "vínculo em andamento"
+                else -> "sem vínculo Bluetooth"
+            }
+            log("Estado de vínculo: $bond. Conexão GATT não confirma autenticação do aplicativo.")
             val connection = device.connectGatt(this, false, gattCallback, BluetoothDevice.TRANSPORT_LE)
             gatt = connection
             if (connection == null) {
@@ -367,7 +496,7 @@ class BleDiagnosticActivity : Activity() {
                 if (gatt === connection) {
                     log("Tempo limite de 20 segundos. Serviços não confirmados.")
                     gatt = null
-                    try { connection.disconnect(); connection.close() } catch (_: SecurityException) { connection.close() }
+                    try { connection.disconnect(); closeGatt(connection) } catch (_: SecurityException) { closeGatt(connection) }
                 }
             }
             connectionTimeout = timeout
@@ -383,13 +512,14 @@ class BleDiagnosticActivity : Activity() {
     }
 
     override fun onDestroy() {
+        if (receiverRegistered) { unregisterReceiver(bluetoothStateReceiver); receiverRegistered = false }
         stopScan()
         clearConnectionTimeout()
         clearReadTimeout()
         handler.removeCallbacksAndMessages(null)
         val connection = gatt
         gatt = null
-        try { connection?.disconnect() } catch (_: SecurityException) {} finally { connection?.close() }
+        try { connection?.disconnect() } catch (_: SecurityException) {} finally { closeGatt(connection) }
         super.onDestroy()
     }
 }
