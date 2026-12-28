@@ -2,6 +2,9 @@ package br.com.xwatch.xs1
 
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageInfo
+import android.content.pm.PackageManager
+import android.os.Build
 import android.net.Uri
 import androidx.core.content.FileProvider
 import org.json.JSONArray
@@ -77,11 +80,39 @@ object AppUpdater {
         return remote > current
     }
 
+    @Suppress("DEPRECATION")
+    private fun verifyApk(context: Context, apk: File, release: AppRelease) {
+        val manager = context.packageManager
+        val flags = if (Build.VERSION.SDK_INT >= 28) PackageManager.GET_SIGNING_CERTIFICATES
+                    else PackageManager.GET_SIGNATURES
+        val archive = manager.getPackageArchiveInfo(apk.absolutePath, flags)
+            ?: error("APK inválido ou ilegível")
+        val installed = manager.getPackageInfo(context.packageName, flags)
+        require(archive.packageName == context.packageName) { "O pacote do APK é diferente do aplicativo instalado" }
+        require("v${archive.versionName}" == release.tag) { "A versão do APK não corresponde à release" }
+        fun code(info: PackageInfo): Long =
+            if (Build.VERSION.SDK_INT >= 28) info.longVersionCode else info.versionCode.toLong()
+        require(code(archive) > code(installed)) { "O APK não possui versionCode superior ao instalado" }
+        fun signers(info: PackageInfo): Set<String> {
+            val signatures = if (Build.VERSION.SDK_INT >= 28) info.signingInfo?.apkContentsSigners
+                             else info.signatures
+            return signatures?.map { signature ->
+                MessageDigest.getInstance("SHA-256").digest(signature.toByteArray())
+                    .joinToString("") { "%02x".format(it) }
+            }?.toSet() ?: emptySet()
+        }
+        val installedSigners = signers(installed)
+        require(installedSigners.isNotEmpty() && installedSigners == signers(archive)) {
+            "A assinatura do APK não corresponde à versão instalada"
+        }
+    }
+
     fun download(context: Context, release: AppRelease, progress: (Long, Long) -> Unit): Uri {
         val expected = release.digest.removePrefix("sha256:").lowercase()
         require(release.digest.startsWith("sha256:") && expected.matches(Regex("[a-f0-9]{64}"))) {
             "Release sem checksum SHA-256 verificável"
         }
+        require(release.size in 1..200_000_000L) { "Tamanho de APK inválido" }
         val target = File(context.cacheDir, "atualizacao-xs1.apk")
         val initial = request("$API/releases/assets/${release.assetId}", "application/octet-stream")
         initial.instanceFollowRedirects = false
@@ -112,6 +143,7 @@ object AppUpdater {
                         output.write(buffer, 0, n)
                         digest.update(buffer, 0, n)
                         bytes += n
+                        require(bytes <= release.size) { "Download maior que o tamanho informado" }
                         progress(bytes, release.size)
                     }
                 }
@@ -120,6 +152,7 @@ object AppUpdater {
             require(actual == expected && (release.size <= 0 || bytes == release.size)) {
                 "Arquivo inválido: checksum ou tamanho divergente"
             }
+            verifyApk(context, target, release)
             return FileProvider.getUriForFile(context, "${BuildConfig.APPLICATION_ID}.provider", target)
         } catch (e: Exception) {
             target.delete()
