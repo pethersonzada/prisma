@@ -1,0 +1,25 @@
+package br.com.xwatch.xs1
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class BleReportSanitizerTest {
+    @Test fun hidesBluetoothAddress() {
+        val result = BleReportSanitizer.sanitize("Relógio AA:bb:01:2F:9c:00 RSSI -42")
+        assertFalse(result.contains("AA:bb:01:2F:9c:00"))
+        assertTrue(result.contains("[ENDEREÇO BLE OCULTO]"))
+        assertTrue(result.contains("RSSI -42"))
+    }
+
+    @Test fun keepsGattUuidsIntact() {
+        val uuid = "0000180a-0000-1000-8000-00805f9b34fb"
+        assertEquals("Serviço: " + uuid, BleReportSanitizer.sanitize("Serviço: " + uuid))
+    }
+
+    @Test fun hidesMoreThanOneAddress() {
+        val result = BleReportSanitizer.sanitize("00:11:22:33:44:55 e AA:BB:CC:DD:EE:FF")
+        assertEquals("[ENDEREÇO BLE OCULTO] e [ENDEREÇO BLE OCULTO]", result)
+    }
+}
