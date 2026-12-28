@@ -395,8 +395,8 @@ class BleDiagnosticActivity : Activity() {
             return
         }
         val format = SimpleDateFormat("dd/MM/yyyy HH:mm:ss", Locale.getDefault())
-        val labels = sessions.map { format.format(Date(it.time)) }.toTypedArray()
-        AlertDialog.Builder(this).setTitle("Sessões salvas")
+        val labels = sessions.map { "${format.format(Date(it.time))} | app ${it.version.take(32)}" }.toTypedArray()
+        AlertDialog.Builder(this).setTitle("Sessões salvas (${sessions.size}/${history.retention()})")
             .setItems(labels) { _, index -> showSession(sessions[index]) }
             .setNeutralButton("Limpar histórico") { _, _ ->
                 AlertDialog.Builder(this).setMessage("Excluir todas as sessões salvas neste aparelho?")
