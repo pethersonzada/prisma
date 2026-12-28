@@ -169,6 +169,7 @@ object AppUpdater {
                     }
                 }
             }
+            require(bytes > 0) { "O APK recebido está vazio" }
             val actual = digest.digest().joinToString("") { "%02x".format(it) }
             require(actual == expected && (release.size <= 0 || bytes == release.size)) {
                 "Arquivo inválido: checksum ou tamanho divergente"
