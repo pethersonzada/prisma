@@ -118,6 +118,7 @@ object AppUpdater {
 
     fun download(context: Context, release: AppRelease, progress: (Long, Long) -> Unit): Uri {
         require(version(release.tag) != null) { "Tag de atualização inválida" }
+        require(isNewer(release.tag)) { "A release não é superior à versão instalada" }
         val expected = release.digest.removePrefix("sha256:").lowercase()
         require(release.digest.startsWith("sha256:") && expected.matches(Regex("[a-f0-9]{64}"))) {
             "Release sem checksum SHA-256 verificável"
