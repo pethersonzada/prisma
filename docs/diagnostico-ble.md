@@ -31,3 +31,8 @@ Com o relatório do relógio real, classificar os serviços identificados, compa
 ## Leituras padronizadas sob demanda
 
 Após conectar ao XS-1 e descobrir os serviços, o botão **Ler nome, aparência e bateria** permite solicitar exclusivamente as características GATT padronizadas `0x2A00`, `0x2A01` e `0x2A19`, quando presentes e marcadas como READ. O aplicativo processa uma leitura por vez, com limite de 8 segundos por resposta, e encerra a conexão ao terminar. A enumeração inicial continua sem leitura de valores. Nenhum comando é enviado às características proprietárias `0x0AF0`. O relatório compartilhado oculta endereços BLE e o nome GAP; revise o conteúdo antes de divulgar.
+
+
+## Recuperação de falhas GATT
+
+Os callbacks de conexão, descoberta de serviços e leitura são encaminhados para a thread principal pela ponte GATT. O aplicativo descarta callbacks associados a conexões antigas. Uma falha de descoberta desabilita a leitura e encerra a conexão; a perda de permissão durante o encerramento também limpa o estado local. A reconexão permanece manual e depende de seleção anterior válida, sem repetição automática. O CI verifica transições da máquina de estados, mas a homologação de perda de sinal e revogação de permissões exige relógio e telefone reais.
