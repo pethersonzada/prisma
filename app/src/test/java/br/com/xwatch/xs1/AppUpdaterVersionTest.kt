@@ -6,22 +6,22 @@ import org.junit.Test
 
 class AppUpdaterVersionTest {
     @Test fun newerBetaIsRecognized() {
-        assertTrue(AppUpdater.isNewer("v0.1.0-beta.2"))
+        assertTrue(AppUpdater.isNewer("v0.1.0-beta.2", "v0.1.0-beta.1"))
     }
 
     @Test fun installedVersionIsNotAnUpdate() {
-        assertFalse(AppUpdater.isNewer("v0.1.0-beta.1"))
+        assertFalse(AppUpdater.isNewer("v0.1.0-beta.1", "v0.1.0-beta.1"))
     }
 
     @Test fun olderBetaIsRejected() {
-        assertFalse(AppUpdater.isNewer("v0.1.0-beta.0"))
+        assertFalse(AppUpdater.isNewer("v0.1.0-beta.0", "v0.1.0-beta.1"))
     }
 
     @Test fun stableVersionIsNewerThanBeta() {
-        assertTrue(AppUpdater.isNewer("v0.1.0"))
+        assertTrue(AppUpdater.isNewer("v0.1.0", "v0.1.0-beta.1"))
     }
 
     @Test fun malformedVersionIsRejected() {
-        assertFalse(AppUpdater.isNewer("not-a-version"))
+        assertFalse(AppUpdater.isNewer("not-a-version", "v0.1.0-beta.1"))
     }
 }
