@@ -4,8 +4,8 @@ Aplicativo Android experimental em Kotlin para investigar o Bluetooth BLE do XWa
 
 ## Planejamento
 
-- Atualizações do APK por GitHub Releases privadas: estável (`vX.Y.Z`) e experimental (`vX.Y.Z-beta.N`).
-- Autenticação sem credenciais embutidas; instalação com confirmação do Android.
+- Atualizações do APK por GitHub Releases públicas: estável (`vX.Y.Z`) e experimental (`vX.Y.Z-beta.N`).
+- Consulta e download públicos, sem token; instalação com confirmação do Android.
 - Diagnóstico BLE, serviços GATT e exportação de registros com proteção de dados pessoais.
 - Nenhuma operação de gravação de firmware do relógio nesta fase.
 
