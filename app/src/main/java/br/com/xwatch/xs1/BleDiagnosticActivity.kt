@@ -157,8 +157,14 @@ class BleDiagnosticActivity : Activity() {
         }
     }
 
-    private val gattCallback = object : BluetoothGattCallback() {
-        override fun onConnectionStateChange(connection: BluetoothGatt, status: Int, newState: Int) {
+    private val gattCallback = GattCallbackBridge(
+        handler,
+        ::handleConnectionStateChange,
+        ::handleServicesDiscovered,
+        ::recordRead
+    )
+
+        private fun handleConnectionStateChange(connection: BluetoothGatt, status: Int, newState: Int) {
             if (status == BluetoothGatt.GATT_SUCCESS && newState == BluetoothProfile.STATE_CONNECTED) {
                 runOnUiThread {
                     if (gatt === connection) log("Conectado. Descobrindo serviços GATT...")
@@ -202,14 +208,7 @@ class BleDiagnosticActivity : Activity() {
                 closeGatt(connection)
             }
         }
-        override fun onCharacteristicRead(connection: BluetoothGatt, characteristic: BluetoothGattCharacteristic, value: ByteArray, status: Int) {
-            runOnUiThread { recordRead(connection, characteristic, value, status) }
-        }
-        @Suppress("DEPRECATION")
-        override fun onCharacteristicRead(connection: BluetoothGatt, characteristic: BluetoothGattCharacteristic, status: Int) {
-            if (Build.VERSION.SDK_INT < 33) runOnUiThread { recordRead(connection, characteristic, characteristic.value ?: byteArrayOf(), status) }
-        }
-        override fun onServicesDiscovered(connection: BluetoothGatt, status: Int) {
+        private fun handleServicesDiscovered(connection: BluetoothGatt, status: Int) {
             runOnUiThread {
                 if (gatt !== connection) return@runOnUiThread
                 clearConnectionTimeout()
@@ -239,7 +238,6 @@ class BleDiagnosticActivity : Activity() {
                 } else finishRead(connection)
             }
         }
-    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
