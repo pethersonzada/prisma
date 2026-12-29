@@ -24,7 +24,8 @@ object IdoHealthV3 {
         require(sequence in 0..65535)
         return ByteArray(size).apply {
             magic.copyInto(this)
-            put(6, (size-3).toLong(),2); put(8,command.toLong(),2); put(10,sequence.toLong(),2)
+            // The 137-byte sizes request declares 136; the 19-byte transfer declares 16.
+            put(6, (if (command == 5) size-1 else size-3).toLong(),2); put(8,command.toLong(),2); put(10,sequence.toLong(),2)
             fill()
             put(size-2, IdoSettingsProtocol.crc(this,1,size-2).toLong(),2)
         }
@@ -53,7 +54,8 @@ object IdoHealthV3 {
     data class Header(val command: Int, val sequence: Int)
     fun validate(frame: ByteArray): Header {
         require(frame.size >= 14 && frame.take(6) == magic.toList()) { "Cabeçalho v3 inválido" }
-        require(number(frame,6,2)+3 == frame.size.toLong()) { "Comprimento v3 incompatível" }
+        val declared = number(frame,6,2)
+        require(frame.size.toLong() == declared+1 || frame.size.toLong() == declared+3) { "Comprimento v3 incompatível" }
         require(number(frame,frame.size-2,2) == IdoSettingsProtocol.crc(frame,1,frame.size-2).toLong()) { "CRC v3 inválido" }
         return Header(number(frame,8,2).toInt(),number(frame,10,2).toInt())
     }
@@ -99,9 +101,22 @@ object IdoHealthV3 {
                 require(partial.isNotEmpty() && packet[0]==0x33.toByte() && packet.size>1) { "Fragmento sem contexto" }
                 partial += packet.copyOfRange(1,packet.size)
             }
-            val size=number(partial,6,2).toInt()+3
-            require(size in 14..65538 && partial.size<=size) { "Fragmento excedente" }
-            if(partial.size!=size) return null
+            val declared=number(partial,6,2).toInt()
+            val shortest=declared+1
+            val longest=declared+3
+            require(longest in 14..65538 && partial.size<=longest) { "Fragmento excedente" }
+            // RX in the reference counts bytes after 0x33; other observed IDO frames
+            // use size-3. Accept only a complete candidate with a valid CRC.
+            if (partial.size==shortest && partial.size>=14) {
+                val crcMatches=number(partial,partial.size-2,2)==IdoSettingsProtocol.crc(partial,1,partial.size-2).toLong()
+                if (crcMatches) {
+                    val complete=partial
+                    validate(complete)
+                    partial=byteArrayOf()
+                    return complete
+                }
+            }
+            if(partial.size!=longest) return null
             val complete=partial
             partial=byteArrayOf()
             validate(complete)

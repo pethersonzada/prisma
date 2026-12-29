@@ -23,6 +23,12 @@ class IdoHealthV3Test {
         assertNull(receiver.feed(frame.copyOf(12)))
         assertArrayEquals(frame,receiver.feed(byteArrayOf(0x33)+frame.copyOfRange(12,19)))
     }
+    @Test fun receivesSizeConventionWithLengthAfterPrefix() {
+        val frame=IdoHealthV3.sizes(0,emptyMap())
+        val receiver=IdoHealthV3.Receiver()
+        assertNull(receiver.feed(frame.copyOf(20)))
+        assertArrayEquals(frame,receiver.feed(byteArrayOf(0x33)+frame.copyOfRange(20,frame.size)))
+    }
     @Test(expected=IllegalArgumentException::class) fun rejectsCorruptFrame() {
         val frame=IdoHealthV3.sizes(0,emptyMap()); frame[50]=1; IdoHealthV3.validate(frame)
     }
