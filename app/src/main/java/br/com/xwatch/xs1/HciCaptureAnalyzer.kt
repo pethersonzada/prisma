@@ -4,10 +4,12 @@ import java.io.ByteArrayOutputStream
 
 /** Offline, read-only summary of Android btsnoop HCI capture files. */
 object HciCaptureAnalyzer {
+    data class Traffic(val packets: Int, val bytes: Long, val largest: Int, val healthHeaders: Int, val configHeaders: Int)
     data class ServerSummary(
         val remote: Boolean,
         val handles: Map<String, Int>,
-        val uuids: Map<String, String>
+        val uuids: Map<String, String>,
+        val traffic: Map<String, Traffic> = emptyMap()
     )
     data class ConnectionSummary(
         val id: Int,
@@ -31,6 +33,18 @@ object HciCaptureAnalyzer {
                     append(if (server.remote) "Servidor GATT remoto\n" else "Servidor GATT local\n")
                     server.handles.toSortedMap().forEach { (key, count) -> append("Handle $key: $count\n") }
                     server.uuids.toSortedMap().forEach { (handle, uuid) -> append("$handle = $uuid\n") }
+                    server.traffic.toSortedMap().forEach { (key, t) ->
+                        val handle = key.substringBefore(" /")
+                        val uuid = server.uuids[handle]
+                        val normal = uuid in setOf("0x0AF6", "0x0AF7", "00000af600001000800000805f9b34fb", "00000af700001000800000805f9b34fb")
+                        val classification = when {
+                            t.healthHeaders > 0 -> "cabeçalho de saúde v3 observado"
+                            t.configHeaders > 0 && t.bytes < 1024 -> "controle candidato"
+                            t.bytes >= 1024 || t.packets >= 20 -> if (normal) "volume alto no canal normal" else "transferência candidata fora do canal normal (ou UUID desconhecido)"
+                            else -> "sem classificação"
+                        }
+                        append("Tráfego $key: ${t.packets} PDUs, ${t.bytes} bytes de valor, máximo ${t.largest}; $classification\n")
+                    }
                 }
                 append("Fragmentos sem contexto ou PDUs descartadas: ${connection.discarded}\n")
                 append("Respostas Read By Type sem requisição correspondente: ${connection.uncorrelatedReadByType}\n")
@@ -38,7 +52,7 @@ object HciCaptureAnalyzer {
             append("\nSomente PDUs ATT completas no CID fixo 0x0004 são contabilizadas. ")
             append("UUIDs de características em Read By Type exigem requisição 0x2803 observada.\n")
             append("Conexões numeradas pela ordem da captura; nenhuma delas identifica por si só o relógio.\n")
-            append("Nenhum endereço, chave ou payload bruto é exibido.")
+            append("Nenhum endereço, chave ou payload bruto é exibido. Volume não distingue mostrador de OTA/DFU; exige evidência adicional.")
         }
     }
 
@@ -54,7 +68,21 @@ object HciCaptureAnalyzer {
     private class Server(val remote: Boolean) {
         val handles = sortedMapOf<String, Int>()
         val uuids = sortedMapOf<String, String>()
-        fun summary() = ServerSummary(remote, handles.toMap(), uuids.toMap())
+        val traffic = sortedMapOf<String, Traffic>()
+        fun record(key: String, pdu: ByteArray) {
+            val n = pdu.size - 7
+            if (n < 0) return
+            val v3 = n >= 10 && pdu[7] == 0x33.toByte() &&
+                pdu[8] == 0xDA.toByte() && pdu[9] == 0xAD.toByte() &&
+                pdu[10] == 0xDA.toByte() && pdu[11] == 0xAD.toByte()
+            val cmd = if (v3) le16(pdu, 15) else -1
+            val legacyConfig = n >= 2 && u8(pdu, 7) in setOf(2,3,4,6)
+            val old = traffic[key] ?: Traffic(0,0,0,0,0)
+            traffic[key] = Traffic(old.packets + 1, old.bytes + n, maxOf(old.largest,n),
+                old.healthHeaders + if (cmd in setOf(4,5)) 1 else 0,
+                old.configHeaders + if (cmd == 9 || legacyConfig) 1 else 0)
+        }
+        fun summary() = ServerSummary(remote, handles.toMap(), uuids.toMap(), traffic.toMap())
     }
 
     private class Fragment(val expected: Int) {
@@ -154,6 +182,7 @@ object HciCaptureAnalyzer {
                 val server = if (opcode == 0x1B || opcode == 0x1D) fromServer else toServer
                 val key = "${hex16(le16(pdu, 5))} / opcode 0x%02X".format(opcode)
                 server.handles[key] = (server.handles[key] ?: 0) + 1
+                if (opcode != 0x0A) server.record(key, pdu)
             }
         }
 

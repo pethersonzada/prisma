@@ -27,6 +27,18 @@ class HciCaptureAnalyzerTest {
 
     private fun HciCaptureAnalyzer.ConnectionSummary.remote() = servers.single { it.remote }
 
+    @Test fun highlightsLargeWritesWithoutPayloadOrOtaGuess() {
+        val records = listOf(att(1, true, findInfo(0x25, 0x0AF1))) +
+            List(25) { att(1, false, bytes(0x52, 0x25, 0) + ByteArray(50) { 0x77 }) }
+        val summary = HciCaptureAnalyzer.analyze(capture(*records.toTypedArray()))
+        val traffic = summary.connections.single().remote().traffic.values.single()
+        assertEquals(25, traffic.packets)
+        assertEquals(1250L, traffic.bytes)
+        assertEquals(50, traffic.largest)
+        assertTrue(summary.display().contains("transferência candidata"))
+        assertFalse(summary.display().contains("0x77"))
+    }
+
     @Test fun countsCompleteAttPacket() {
         val result = HciCaptureAnalyzer.analyze(capture(att(1, false, bytes(0x0A, 0x25, 0), pb = 0)))
         assertEquals(1, result.records)
