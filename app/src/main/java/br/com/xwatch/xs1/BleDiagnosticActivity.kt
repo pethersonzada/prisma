@@ -688,6 +688,19 @@ class BleDiagnosticActivity : Activity() {
         })
         advancedTools.addView(TextView(this).apply { minHeight = dp(10) })
         advancedTools.addView(Button(this).apply {
+            text = "Analisar captura HCI btsnoop"
+            styleButton(this)
+            setOnClickListener {
+                val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                    addCategory(Intent.CATEGORY_OPENABLE)
+                    type = "*/*"
+                }
+                try { startActivityForResult(intent, 122) }
+                catch (_: Exception) { log("Seletor de arquivos indisponível.") }
+            }
+        })
+        advancedTools.addView(TextView(this).apply { minHeight = dp(10) })
+        advancedTools.addView(Button(this).apply {
             text = "Importar diagnóstico JSON"
             styleButton(this)
             setOnClickListener {
@@ -978,6 +991,34 @@ class BleDiagnosticActivity : Activity() {
     @Deprecated("Compatibilidade com o seletor de documentos")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == 122 && resultCode == RESULT_OK) {
+            try {
+                val uri = data?.data ?: error("Arquivo não selecionado")
+                val bytes = contentResolver.openInputStream(uri)?.use { input ->
+                    val output = java.io.ByteArrayOutputStream()
+                    val chunk = ByteArray(8192)
+                    while (true) {
+                        val count = input.read(chunk)
+                        if (count < 0) break
+                        require(output.size() + count <= 8_000_000)
+                        output.write(chunk, 0, count)
+                    }
+                    output.toByteArray()
+                } ?: error("Arquivo indisponível")
+                val summary = HciCaptureAnalyzer.analyze(bytes).display()
+                AlertDialog.Builder(this).setTitle("Análise HCI local")
+                    .setMessage(summary).setPositiveButton("Fechar", null)
+                    .setNeutralButton("Compartilhar resumo") { _, _ ->
+                        startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).apply {
+                            type = "text/plain"
+                            putExtra(Intent.EXTRA_TEXT, summary)
+                        }, "Compartilhar resumo HCI"))
+                    }.show()
+            } catch (_: Exception) {
+                log("Captura HCI inválida, incompleta, excessiva ou não suportada.")
+            }
+            return
+        }
         if (requestCode != 121 || resultCode != RESULT_OK) return
         try {
             val uri = data?.data ?: error("Arquivo não selecionado")
