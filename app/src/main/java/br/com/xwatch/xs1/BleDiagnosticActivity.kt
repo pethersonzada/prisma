@@ -45,6 +45,7 @@ class BleDiagnosticActivity : Activity() {
     private val timeouts = BleTimeouts({ task, delay -> handler.postDelayed(task, delay) }, { handler.removeCallbacks(it) })
     private val found = linkedMapOf<String, BluetoothDevice>()
     private val foundNames = mutableMapOf<String, String>()
+    private val advertisedIdo = mutableSetOf<String>()
     private val advertisedCompanyIds = mutableMapOf<String, Set<Int>>()
     private val foundButtons = mutableMapOf<String, Button>()
     private val report = mutableListOf<String>()
@@ -97,98 +98,81 @@ class BleDiagnosticActivity : Activity() {
     private var idoConnection: BluetoothGatt? = null
     private var idoButton: Button? = null
     private var idoSelectedQuery = IdoQueries.Query.DEVICE_INFO
-    private val idoTimeout = Runnable {
-        val phase = when (idoPhase) {
-            1 -> "habilitação das notificações"
-            2 -> "resposta do relógio"
-            else -> "fase desconhecida"
+    private val idoCccd = UUID.fromString("00002902-0000-1000-8000-00805f9b34fb")
+    private val idoSubscribed = mutableSetOf<String>()
+    private var idoPendingNotify: String? = null
+    private var idoExchange: IdoQueryExchange? = null
+    private lateinit var watchSummary: TextView
+    private var standardBattery: Int? = null
+    private var idoInfo: IdoDeviceInfo.Info? = null
+    private var idoBattery: IdoQueries.Battery? = null
+    private var idoLive: IdoQueries.LiveData? = null
+    private var idoChannels = false
+    private var idoBulkChannel = false
+
+    private fun updateWatchSummary() {
+        if (!::watchSummary.isInitialized) return
+        watchSummary.text = buildString {
+            append(if (idoChannels || connectionState.state == BleConnectionState.State.READY) "Relógio conectado" else "Identificação do relógio")
+            if (idoChannels) append("\nCanais IDO identificados: normal" + if (idoBulkChannel) " e bulk" else "")
+            else append("\nProtocolo IDO ainda não identificado nesta sessão")
+            idoInfo?.let { append("\nID experimental: 0x%04X | código de firmware: %d".format(it.deviceId, it.firmwareCode)) }
+            append("\nBateria GATT: " + (standardBattery?.let { "$it%" } ?: "não consultada"))
+            append("\nBateria IDO (experimental): " + (idoBattery?.summary() ?: idoInfo?.let { "${it.batteryPercent}% (identificação)" } ?: "não consultada"))
+            idoLive?.let { append("\nAtividade instantânea (experimental): ${it.summary()}") }
+            append("\nDados desta sessão; não comprovam pareamento.")
         }
-        finishIdo("Tempo limite de 10 s na consulta IDO ${idoSelectedQuery.label}: aguardando $phase.")
     }
+
+    private val idoTimeout = Runnable {
+        val phase = if (idoPhase == 1) "habilitação das notificações" else "confirmação ATT e resposta"
+        log("Tempo limite na consulta IDO ${idoSelectedQuery.label}: aguardando $phase. Reconecte para evitar callbacks tardios.")
+        abortTimedOutSession()
+    }
+
+    private fun abortTimedOutSession() {
+        val connection = gatt ?: return
+        resetSession()
+        gatt = null
+        transition(BleConnectionState.Event.CLOSED)
+        try { connection.disconnect() } catch (_: SecurityException) { }
+        finally { closeGatt(connection) }
+        updateReconnectButton()
+    }
+
     private fun finishIdo(message: String) {
         handler.removeCallbacks(idoTimeout)
         if (!idoActive) return
         idoActive = false
         idoPhase = 0
         idoConnection = null
+        idoPendingNotify = null
+        idoExchange = null
         log(message)
-        if (connectionState.state == BleConnectionState.State.READING) transition(BleConnectionState.Event.FINISH_READ)
-        else refreshConnectionStatus()
-        if (connectionState.state == BleConnectionState.State.READY) {
-            readButton.isEnabled = readQueue.isNotEmpty()
-            vendorReadButton.isEnabled = vendorReadQueue.isNotEmpty()
-            idoButton?.isEnabled = true
-        }
+        transition(BleConnectionState.Event.FINISH_READ)
+        refreshConnectionStatus()
     }
-    private fun onIdoDescriptor(connection: BluetoothGatt, descriptor: BluetoothGattDescriptor, status: Int) {
-        if (!idoActive || idoPhase != 1 || idoConnection !== connection || gatt !== connection ||
-            descriptor.uuid != UUID.fromString("00002902-0000-1000-8000-00805f9b34fb") ||
-            descriptor.characteristic.uuid.toString() != IdoDeviceInfo.NOTIFY) return
-        if (status != BluetoothGatt.GATT_SUCCESS) { finishIdo("Falha ao habilitar notificações IDO: $status"); return }
-        val target = connection.getService(UUID.fromString(IdoDeviceInfo.SERVICE))
-            ?.getCharacteristic(UUID.fromString(IdoDeviceInfo.WRITE))
-        if (target == null || target.properties and BluetoothGattCharacteristic.PROPERTY_WRITE == 0) {
-            finishIdo("Canal de envio IDO indisponível."); return
-        }
-        idoPhase = 2
-        try {
-            val started = if (Build.VERSION.SDK_INT >= 33) {
-                connection.writeCharacteristic(target, IdoQueries.request(idoSelectedQuery), BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT) == android.bluetooth.BluetoothStatusCodes.SUCCESS
-            } else {
-                @Suppress("DEPRECATION")
-                target.value = IdoQueries.request(idoSelectedQuery)
-                @Suppress("DEPRECATION")
-                connection.writeCharacteristic(target)
-            }
-            if (!started) finishIdo("Não foi possível enviar a consulta informativa IDO.")
-            else log("IDO TX 0AF6: ${IdoQueries.hex(IdoQueries.request(idoSelectedQuery))}; aguardando RX 0AF7.")
-        } catch (_: SecurityException) { finishIdo("Permissão Bluetooth revogada durante consulta IDO.") }
-    }
-    private fun onIdoWrite(connection: BluetoothGatt, characteristic: BluetoothGattCharacteristic, status: Int) {
-        if (idoActive && idoConnection === connection && gatt === connection && idoPhase == 2 &&
-            characteristic.uuid.toString() == IdoDeviceInfo.WRITE && status != BluetoothGatt.GATT_SUCCESS)
-            finishIdo("Falha na escrita da solicitação informativa IDO: $status")
-    }
-    private fun onIdoNotification(connection: BluetoothGatt, characteristic: BluetoothGattCharacteristic, value: ByteArray) {
-        if (!idoActive || idoConnection !== connection || gatt !== connection || idoPhase != 2 ||
-            characteristic.uuid.toString() != IdoDeviceInfo.NOTIFY) return
-        log("IDO RX ${characteristic.uuid}: ${IdoQueries.hex(value)}")
-        val reply = IdoQueries.parse(idoSelectedQuery, value)
-        if (reply == null) {
-            log("IDO RX ignorado: resposta incompatível ou inválida para ${idoSelectedQuery.label}.")
+
+    private fun notifyCharacteristic(connection: BluetoothGatt, channel: String): BluetoothGattCharacteristic? =
+        connection.getService(UUID.fromString(IdoDeviceInfo.SERVICE))
+            ?.getCharacteristic(UUID.fromString(channel))
+            ?.takeIf { it.properties and BluetoothGattCharacteristic.PROPERTY_NOTIFY != 0 && it.getDescriptor(idoCccd) != null }
+
+    private fun enableNextIdoNotification(connection: BluetoothGatt) {
+        // O canal normal é obrigatório; o bulk é complementar para respostas GET.
+        val channel = if (IdoDeviceInfo.NOTIFY !in idoSubscribed) IdoDeviceInfo.NOTIFY
+            else if (idoBulkChannel && IdoDeviceInfo.BULK_NOTIFY !in idoSubscribed) IdoDeviceInfo.BULK_NOTIFY
+            else { sendIdoQuery(connection); return }
+        val notify = notifyCharacteristic(connection, channel)
+        val cccd = notify?.getDescriptor(idoCccd)
+        if (notify == null || cccd == null) {
+            if (channel == IdoDeviceInfo.NOTIFY) finishIdo("Canal de notificações IDO indisponível.")
+            else sendIdoQuery(connection)
             return
         }
-        val summary = reply.deviceInfo?.summary() ?: "Resposta ${idoSelectedQuery.label}"
-        log("IDO RX validado ${idoSelectedQuery.label}: ${reply.rawHex}")
-        log("A leitura IDO não confirma emparelhamento, desbloqueio ou compatibilidade com o XS-1.")
-        finishIdo("$summary (interpretação experimental, não confirmada para XS-1).")
-    }
-    private fun startIdo(connection: BluetoothGatt) {
-        if (idoActive || gatt !== connection || connectionState.state != BleConnectionState.State.READY) return
-        val service = connection.getService(UUID.fromString(IdoDeviceInfo.SERVICE))
-        val notify = service?.getCharacteristic(UUID.fromString(IdoDeviceInfo.NOTIFY))
-        val write = service?.getCharacteristic(UUID.fromString(IdoDeviceInfo.WRITE))
-        val cccd = notify?.getDescriptor(UUID.fromString("00002902-0000-1000-8000-00805f9b34fb"))
-        if (notify == null || write == null || cccd == null ||
-            notify.properties and BluetoothGattCharacteristic.PROPERTY_NOTIFY == 0 ||
-            write.properties and BluetoothGattCharacteristic.PROPERTY_WRITE == 0) {
-            log("XS-1 sem canais GATT exigidos para consulta IDO."); return
-        }
-        if (!transition(BleConnectionState.Event.READ)) return
-        idoActive = true
-        idoPhase = 1
-        idoConnection = connection
-        refreshConnectionStatus()
-        log("IDO ${idoSelectedQuery.label}: habilitando notificações 0AF7.")
-        readButton.isEnabled = false
-        vendorReadButton.isEnabled = false
-        idoButton?.isEnabled = false
-        handler.postDelayed(idoTimeout, 10_000)
+        idoPendingNotify = channel
         try {
-            if (!connection.setCharacteristicNotification(notify, true)) {
-                finishIdo("Não foi possível configurar notificações IDO."); return
-            }
-            val started = if (Build.VERSION.SDK_INT >= 33) {
+            val started = connection.setCharacteristicNotification(notify, true) && if (Build.VERSION.SDK_INT >= 33) {
                 connection.writeDescriptor(cccd, BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE) == android.bluetooth.BluetoothStatusCodes.SUCCESS
             } else {
                 @Suppress("DEPRECATION")
@@ -196,12 +180,100 @@ class BleDiagnosticActivity : Activity() {
                 @Suppress("DEPRECATION")
                 connection.writeDescriptor(cccd)
             }
-            if (!started) finishIdo("Não foi possível solicitar notificações IDO.")
-            else log("Notificações IDO solicitadas. Aguardando confirmação do Android.")
+            if (!started) {
+                idoPendingNotify = null
+                if (channel == IdoDeviceInfo.NOTIFY) finishIdo("Não foi possível habilitar notificações IDO.")
+                else { log("Canal bulk não habilitado; continuando pelo normal."); sendIdoQuery(connection) }
+            } else log("IDO CCCD ${channel.substring(4, 8)} solicitado.")
         } catch (_: SecurityException) { finishIdo("Permissão Bluetooth revogada durante configuração IDO.") }
+    }
+
+    private fun onIdoDescriptor(connection: BluetoothGatt, descriptor: BluetoothGattDescriptor, status: Int) {
+        if (!idoActive || idoPhase != 1 || idoConnection !== connection || gatt !== connection ||
+            descriptor.uuid != idoCccd || descriptor.characteristic.service.uuid.toString() != IdoDeviceInfo.SERVICE ||
+            descriptor.characteristic.uuid.toString() != idoPendingNotify) return
+        val channel = idoPendingNotify ?: return
+        idoPendingNotify = null
+        if (status != BluetoothGatt.GATT_SUCCESS) {
+            if (channel == IdoDeviceInfo.NOTIFY) finishIdo("Falha ao habilitar notificações IDO: $status")
+            else { log("Falha no CCCD bulk ($status); continuando pelo normal."); sendIdoQuery(connection) }
+            return
+        }
+        idoSubscribed.add(channel)
+        log("IDO CCCD ${channel.substring(4, 8)} confirmado.")
+        enableNextIdoNotification(connection)
+    }
+
+    private fun sendIdoQuery(connection: BluetoothGatt) {
+        val target = connection.getService(UUID.fromString(IdoDeviceInfo.SERVICE))
+            ?.getCharacteristic(UUID.fromString(IdoDeviceInfo.WRITE))
+        if (target == null || target.properties and BluetoothGattCharacteristic.PROPERTY_WRITE == 0) {
+            finishIdo("Canal de envio IDO indisponível."); return
+        }
+        idoPhase = 2
+        idoExchange = IdoQueryExchange(idoSelectedQuery, idoSubscribed.toSet())
+        val packet = IdoQueries.request(idoSelectedQuery)
+        try {
+            val started = if (Build.VERSION.SDK_INT >= 33) {
+                connection.writeCharacteristic(target, packet, BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT) == android.bluetooth.BluetoothStatusCodes.SUCCESS
+            } else {
+                target.writeType = BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT
+                @Suppress("DEPRECATION")
+                target.value = packet
+                @Suppress("DEPRECATION")
+                connection.writeCharacteristic(target)
+            }
+            if (!started) finishIdo("Não foi possível enviar a consulta informativa IDO.")
+            else log("IDO TX 0AF6: ${IdoQueries.hex(packet)}; RX em ${idoSubscribed.joinToString { it.substring(4, 8) }}.")
+        } catch (_: SecurityException) { finishIdo("Permissão Bluetooth revogada durante consulta IDO.") }
+    }
+
+    private fun onIdoWrite(connection: BluetoothGatt, characteristic: BluetoothGattCharacteristic, status: Int) {
+        if (!idoActive || idoConnection !== connection || gatt !== connection || idoPhase != 2 ||
+            characteristic.service.uuid.toString() != IdoDeviceInfo.SERVICE ||
+            characteristic.uuid.toString() != IdoDeviceInfo.WRITE) return
+        if (status != BluetoothGatt.GATT_SUCCESS) {
+            finishIdo("Falha na escrita da solicitação informativa IDO: $status")
+        } else {
+            log("IDO TX confirmado pelo Android.")
+            idoExchange?.acknowledge()?.let(::acceptIdoReply)
+        }
+    }
+
+    private fun onIdoNotification(connection: BluetoothGatt, characteristic: BluetoothGattCharacteristic, value: ByteArray) {
+        if (!idoActive || idoConnection !== connection || gatt !== connection || idoPhase != 2 ||
+            characteristic.service.uuid.toString() != IdoDeviceInfo.SERVICE) return
+        val channel = characteristic.uuid.toString()
+        if (channel !in idoSubscribed) return
+        if (IdoQueries.parse(idoSelectedQuery, value) == null) {
+            log("IDO RX ${channel.substring(4, 8)} ignorado: ${value.size} bytes, formato ou consulta incompatível.")
+            return
+        }
+        log("IDO RX ${channel.substring(4, 8)}: ${IdoQueries.hex(value)}")
+        idoExchange?.notification(channel, value)?.let(::acceptIdoReply)
+    }
+
+    private fun acceptIdoReply(reply: IdoQueries.Reply) {
+        reply.deviceInfo?.let { idoInfo = it }
+        reply.battery?.let { idoBattery = it }
+        reply.liveData?.let { idoLive = it }
+        updateWatchSummary()
+        finishIdo("${reply.summary()} (interpretação experimental, não confirmada para XS-1).")
+    }
+
+    private fun startIdo(connection: BluetoothGatt) {
+        if (idoActive || gatt !== connection || connectionState.state != BleConnectionState.State.READY || !idoChannels) return
+        idoActive = true
+        idoPhase = 1
+        idoConnection = connection
+        if (!transition(BleConnectionState.Event.READ)) { idoActive = false; idoPhase = 0; idoConnection = null; return }
+        handler.postDelayed(idoTimeout, 10_000)
+        log("IDO ${idoSelectedQuery.label}: preparando canais de resposta.")
+        enableNextIdoNotification(connection)
     }
     private var vendorReadActive = false
     private var vendorReadQueue = emptyList<BluetoothGattCharacteristic>()
+    private var signalPending = false
     private lateinit var signalText: TextView
     private var lostConnectionAlert = false
     private lateinit var alertButton: Button
@@ -219,8 +291,19 @@ class BleDiagnosticActivity : Activity() {
         idoActive = false
         idoPhase = 0
         idoConnection = null
+        idoPendingNotify = null
+        idoExchange = null
+        idoSubscribed.clear()
+        idoChannels = false
+        idoBulkChannel = false
+        standardBattery = null
+        idoInfo = null
+        idoBattery = null
+        idoLive = null
+        updateWatchSummary()
         idoButton?.isEnabled = false
         readRequested = false
+        signalPending = false
         readSequence.cancel()
         vendorReadActive = false
         readQueue = emptyList()
@@ -251,7 +334,7 @@ class BleDiagnosticActivity : Activity() {
             if (!connection.readCharacteristic(characteristic)) {
                 log("Leitura $shortId não iniciada."); readSequence.advance(); readNext(connection); return
             }
-            timeouts.start(BleTimeouts.Kind.READ, 8_000) { log("Tempo limite na leitura $shortId."); finishRead(connection) }
+            timeouts.start(BleTimeouts.Kind.READ, 8_000) { log("Tempo limite na leitura $shortId. Reconecte."); abortTimedOutSession() }
         } catch (_: SecurityException) { log("Permissão revogada durante leitura."); finishRead(connection) }
     }
     private fun recordRead(connection: BluetoothGatt, characteristic: BluetoothGattCharacteristic, value: ByteArray, status: Int) {
@@ -262,7 +345,13 @@ class BleDiagnosticActivity : Activity() {
         else if (vendorReadActive) {
             val hex = value.take(64).joinToString(" ") { "%02X".format(it.toInt() and 0xff) }
             log("Resposta 0x$id: ${value.size} bytes; HEX: $hex" + if (value.size > 64) " (truncado)" else "")
-        } else StandardGattDecoder.decode(id, value)?.let { log(it) }
+        } else {
+            if (id == "2a19" && value.size == 1 && (value[0].toInt() and 255) <= 100) {
+                standardBattery = value[0].toInt() and 255
+                updateWatchSummary()
+            }
+            StandardGattDecoder.decode(id, value)?.let { log(it) }
+        }
         if (readSequence.complete(characteristic)) readNext(connection)
     }
 
@@ -288,13 +377,19 @@ class BleDiagnosticActivity : Activity() {
             connectionState.state == BleConnectionState.State.DISCOVERING ->
                 "Conectado. Identificando serviços Bluetooth..."
             connectionState.state == BleConnectionState.State.READING ->
-                if (idoActive) "Consultando ${idoSelectedQuery.label} pelo protocolo IDO..."
+                if (signalPending) "Medindo sinal Bluetooth..."
+                else if (idoActive) "Consultando ${idoSelectedQuery.label} pelo protocolo IDO..."
                 else if (vendorReadActive) "Lendo características proprietárias autorizadas..."
                 else "Lendo características GATT padronizadas..."
             connectionState.state == BleConnectionState.State.READY ->
                 "Serviços identificados. Você pode ler os dados básicos."
             else -> "Desconectado. Toque em Buscar relógios para começar."
         }
+        val ready = connectionState.state == BleConnectionState.State.READY
+        if (::readButton.isInitialized) readButton.isEnabled = ready && readQueue.isNotEmpty()
+        if (::vendorReadButton.isInitialized) vendorReadButton.isEnabled = ready && vendorReadQueue.isNotEmpty()
+        idoButton?.isEnabled = ready && idoChannels
+        if (::signalButton.isInitialized) signalButton.isEnabled = ready
         if (::connectionActions.isInitialized) {
             connectionActions.visibility = if (connectionState.state == BleConnectionState.State.DISCONNECTED) android.view.View.GONE else android.view.View.VISIBLE
         }
@@ -319,6 +414,7 @@ class BleDiagnosticActivity : Activity() {
                 result.scanRecord?.manufacturerSpecificData?.let { data ->
                     advertisedCompanyIds[address] = (0 until data.size()).map { data.keyAt(it) }.toSet()
                 }
+                if (result.scanRecord?.serviceUuids?.any { it.uuid.toString() == IdoDeviceInfo.SERVICE } == true) advertisedIdo.add(address)
                 val advertisedName = result.scanRecord?.deviceName
                     ?.take(64)?.replace(Regex("[\\p{Cntrl}]"), "?")?.takeIf { it.isNotBlank() }
                 if (!found.containsKey(address)) {
@@ -347,7 +443,8 @@ class BleDiagnosticActivity : Activity() {
                     foundNames[address] = advertisedName
                     log("Encontrado: " + advertisedName + " | " + address + " | RSSI " + result.rssi)
                 }
-                foundButtons[address]?.text = foundNames[address] + "  •  " + result.rssi + " dBm\nToque para conectar"
+                foundButtons[address]?.text = foundNames[address] + "  •  " + result.rssi + " dBm" +
+                    (if (address in advertisedIdo) "\nServiço IDO anunciado" else "") + "\nToque para conectar"
             }
         }
         override fun onScanFailed(errorCode: Int) {
@@ -363,7 +460,10 @@ class BleDiagnosticActivity : Activity() {
         ::handleServicesDiscovered,
         ::recordRead,
         { connection, rssi, status ->
-            if (gatt === connection) {
+            if (gatt === connection && signalPending) {
+                signalPending = false
+                clearReadTimeout()
+                transition(BleConnectionState.Event.FINISH_READ)
                 if (status == BluetoothGatt.GATT_SUCCESS) {
                     signalText.text = "Sinal atual: $rssi dBm"
                     log("Sinal BLE atual: $rssi dBm.")
@@ -482,8 +582,17 @@ class BleDiagnosticActivity : Activity() {
                         .filter { it.properties and BluetoothGattCharacteristic.PROPERTY_READ != 0 }
                         .take(8)
                     vendorReadButton.isEnabled = vendorReadQueue.isNotEmpty()
-                    idoButton?.isEnabled = connection.getService(UUID.fromString(IdoDeviceInfo.SERVICE))
-                        ?.getCharacteristic(UUID.fromString(IdoDeviceInfo.WRITE)) != null
+                    val idoService = connection.getService(UUID.fromString(IdoDeviceInfo.SERVICE))
+                    val normalWrite = idoService?.getCharacteristic(UUID.fromString(IdoDeviceInfo.WRITE))
+                    val bulkWrite = idoService?.getCharacteristic(UUID.fromString(IdoDeviceInfo.BULK_WRITE))
+                    idoChannels = normalWrite != null && normalWrite.properties and BluetoothGattCharacteristic.PROPERTY_WRITE != 0 &&
+                        notifyCharacteristic(connection, IdoDeviceInfo.NOTIFY) != null
+                    idoBulkChannel = bulkWrite != null && bulkWrite.properties and
+                        (BluetoothGattCharacteristic.PROPERTY_WRITE or BluetoothGattCharacteristic.PROPERTY_WRITE_NO_RESPONSE) != 0 &&
+                        notifyCharacteristic(connection, IdoDeviceInfo.BULK_NOTIFY) != null
+                    updateWatchSummary()
+                    if (idoChannels) log("Perfil IDO candidato identificado por serviço e propriedades GATT; modelo e chipset não confirmados.")
+                    refreshConnectionStatus()
                     log("Leituras proprietárias disponíveis sob autorização: ${vendorReadQueue.size}.")
                     log("Leituras padronizadas disponíveis: " + readQueue.size + ". Use o botão para autorizar.")
                 } else {
@@ -580,7 +689,6 @@ class BleDiagnosticActivity : Activity() {
             }
         }
         styleButton(qrButton)
-        root.addView(qrButton)
         addSpace(8)
         val scanControls = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         val stopButton = Button(this).apply {
@@ -626,6 +734,17 @@ class BleDiagnosticActivity : Activity() {
             setTextColor(Color.rgb(70, 94, 105))
         })
         connectionActions.addView(TextView(this).apply { minHeight = dp(8) })
+        watchSummary = TextView(this).apply {
+            textSize = 14f
+            setTextColor(Color.rgb(19, 43, 60))
+            setPadding(dp(14), dp(12), dp(14), dp(12))
+            background = GradientDrawable().apply {
+                setColor(Color.WHITE)
+                cornerRadius = dp(12).toFloat()
+            }
+        }
+        connectionActions.addView(watchSummary)
+        updateWatchSummary()
         reconnectButton = Button(this).apply {
             text = "Reconectar"
             isEnabled = false
@@ -699,7 +818,7 @@ class BleDiagnosticActivity : Activity() {
                         val selected = options[index]
                         AlertDialog.Builder(this@BleDiagnosticActivity)
                             .setTitle("Autorizar consulta IDO")
-                            .setMessage("Enviar 02 %02X por 0AF6 e receber em 0AF7. Comando experimental informativo. Autorizar?".format(selected.code))
+                            .setMessage("Enviar 02 %02X por 0AF6 e receber em 0AF7 ou 0AF2. Consulta informativa experimental, inclui dados de saúde se selecionada. Autorizar?".format(selected.code))
                             .setNegativeButton("Cancelar", null)
                             .setPositiveButton("Consultar") { _, _ ->
                                 if (gatt === connection && connectionState.state == BleConnectionState.State.READY) {
@@ -721,8 +840,19 @@ class BleDiagnosticActivity : Activity() {
                     return@setOnClickListener
                 }
                 try {
-                    if (!connection.readRemoteRssi()) log("Não foi possível iniciar a medição de sinal.")
+                    if (!transition(BleConnectionState.Event.READ)) return@setOnClickListener
+                    signalPending = true
+                    if (!connection.readRemoteRssi()) {
+                        signalPending = false
+                        transition(BleConnectionState.Event.FINISH_READ)
+                        log("Não foi possível iniciar a medição de sinal.")
+                    } else timeouts.start(BleTimeouts.Kind.READ, 8_000) {
+                        log("Tempo limite na medição de sinal. Reconecte.")
+                        abortTimedOutSession()
+                    }
                 } catch (_: SecurityException) {
+                    signalPending = false
+                    transition(BleConnectionState.Event.FINISH_READ)
                     log("Permissão Bluetooth revogada durante medição de sinal.")
                 }
             }
@@ -789,6 +919,7 @@ class BleDiagnosticActivity : Activity() {
         styleButton(toolsToggle)
         root.addView(toolsToggle)
         root.addView(advancedTools)
+        advancedTools.addView(qrButton)
         advancedTools.addView(Button(this).apply {
             text = "Compartilhar relatório"
             setOnClickListener {
@@ -993,6 +1124,7 @@ class BleDiagnosticActivity : Activity() {
         scanGeneration++
         found.clear()
         foundNames.clear()
+        advertisedIdo.clear()
         foundButtons.clear()
         devices.removeAllViews()
         emptyDevices.visibility = android.view.View.VISIBLE

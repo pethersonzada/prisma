@@ -43,3 +43,9 @@ Quando configurado em Settings > Secrets and variables > Actions > Repository se
 **Passos:** em Actions, selecionar **Run workflow** na `main`, informar `confirmation=PUBLICAR`, versão sem prefixo `v`, código e canal. O workflow verifica origem, tags existentes, executa testes e lint, compila APK assinado, valida pacote `br.com.xwatch.xs1`, certificado e histórico de `versionCode`, gera `SHA256SUMS.txt` e publica em [Releases](https://github.com/pethersonzada/xwatch-xs1/releases). Depois, conferir tipo de release, arquivos e checksum, instalar em aparelho de teste e validar BLE somente com operações autorizadas.
 
 **Falhas:** verificar logs e se tag/release já existem antes de reexecutar; nunca sobrescrever tags, trocar certificado, reduzir `versionCode` ou forçar atualização de firmware. Uma publicação anterior não é desfeita automaticamente. Alterações no pipeline passam por PR; commits devem ter autor e committer `pethersonzada`, sem bots.
+
+## Interoperabilidade IDO/VeryFit
+
+[Comparação com o Gadgetbridge VeryFit e plano de validação no XS-1](docs/compatibilidade-gadgetbridge-veryfit.md).
+As consultas IDO informativas são autorizadas individualmente e as interpretações
+de bateria detalhada e atividade são experimentais até homologação no relógio.

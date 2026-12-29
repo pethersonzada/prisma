@@ -9,6 +9,8 @@ object IdoDeviceInfo {
     val request: ByteArray get() = byteArrayOf(0x02, 0x01)
     const val SERVICE = "00000af0-0000-1000-8000-00805f9b34fb"
     const val WRITE = "00000af6-0000-1000-8000-00805f9b34fb"
+    const val BULK_WRITE = "00000af1-0000-1000-8000-00805f9b34fb"
+    const val BULK_NOTIFY = "00000af2-0000-1000-8000-00805f9b34fb"
     const val NOTIFY = "00000af7-0000-1000-8000-00805f9b34fb"
 
     data class Info(
