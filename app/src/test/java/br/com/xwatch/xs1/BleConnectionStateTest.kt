@@ -59,6 +59,25 @@ class BleConnectionStateTest {
         assertEquals(BleConnectionState.State.DISCONNECTED, state.state)
     }
 
+    @Test fun alertsOnlyAfterServicesReadyAndNotDuringManualDisconnect() {
+        val machine = BleConnectionState()
+        assertFalse(machine.canAlertOnLoss)
+        machine.dispatch(BleConnectionState.Event.CONNECT)
+        assertFalse(machine.canAlertOnLoss)
+        machine.dispatch(BleConnectionState.Event.CONNECTED)
+        assertFalse(machine.canAlertOnLoss)
+        machine.dispatch(BleConnectionState.Event.SERVICES_READY)
+        assertTrue(machine.canAlertOnLoss)
+        machine.dispatch(BleConnectionState.Event.READ)
+        assertTrue(machine.canAlertOnLoss)
+        machine.dispatch(BleConnectionState.Event.DISCONNECT)
+        assertFalse(machine.canAlertOnLoss)
+        machine.dispatch(BleConnectionState.Event.CLOSED)
+        assertFalse(machine.canAlertOnLoss)
+        machine.dispatch(BleConnectionState.Event.CONNECT)
+        assertFalse(machine.canAlertOnLoss)
+    }
+
     @Test fun rejectsRepeatedClosedEvent() {
         val state = BleConnectionState()
         assertFalse(state.dispatch(BleConnectionState.Event.CLOSED))

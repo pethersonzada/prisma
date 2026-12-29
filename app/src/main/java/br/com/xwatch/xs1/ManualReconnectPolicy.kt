@@ -15,8 +15,8 @@ class ManualReconnectPolicy {
         // A desconexão impede tentativas automáticas, mas permite reconexão manual.
     }
 
-    fun available(scanning: Boolean, disconnected: Boolean, deviceStillFound: Boolean): Boolean =
-        selectedAddress != null && !scanning && disconnected && deviceStillFound
+    fun available(scanning: Boolean, disconnected: Boolean, deviceStillFound: Boolean, bluetoothEnabled: Boolean): Boolean =
+        selectedAddress != null && !scanning && disconnected && deviceStillFound && bluetoothEnabled
 
     fun address(): String? = selectedAddress
 }

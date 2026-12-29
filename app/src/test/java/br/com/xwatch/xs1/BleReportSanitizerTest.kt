@@ -6,6 +6,14 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class BleReportSanitizerTest {
+    @Test fun qrSummaryDoesNotExposeOpaqueContents() {
+        val payloads = listOf("AABBCCDDEEFF", "https://example.org/?token=private", "Nome de teste", "AA:BB:CC:DD:EE:FF")
+        payloads.forEach {
+            assertEquals("QR Code lido. Conteúdo ocultado por privacidade.", BleReportSanitizer.sanitizeQrContent(it))
+        }
+        assertEquals("QR Code sem conteúdo de texto.", BleReportSanitizer.sanitizeQrContent(" "))
+    }
+
     @Test fun hidesBluetoothAddress() {
         val result = BleReportSanitizer.sanitize("Relógio AA:bb:01:2F:9c:00 RSSI -42")
         assertFalse(result.contains("AA:bb:01:2F:9c:00"))

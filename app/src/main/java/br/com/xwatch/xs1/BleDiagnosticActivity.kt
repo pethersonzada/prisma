@@ -59,11 +59,21 @@ class BleDiagnosticActivity : Activity() {
     private var receiverRegistered = false
     private val bluetoothStateReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
-            if (intent.action == BluetoothAdapter.ACTION_STATE_CHANGED &&
-                intent.getIntExtra(BluetoothAdapter.EXTRA_STATE, BluetoothAdapter.ERROR) == BluetoothAdapter.STATE_OFF) {
-                stopScan()
-                disconnectCurrent()
-                log("Bluetooth desligado. Ative novamente para iniciar outra busca.")
+            if (intent.action != BluetoothAdapter.ACTION_STATE_CHANGED) return
+            when (intent.getIntExtra(BluetoothAdapter.EXTRA_STATE, BluetoothAdapter.ERROR)) {
+                BluetoothAdapter.STATE_TURNING_OFF, BluetoothAdapter.STATE_OFF -> {
+                    stopScan()
+                    disconnectCurrent()
+                    updateReconnectButton()
+                    if (intent.getIntExtra(BluetoothAdapter.EXTRA_STATE, BluetoothAdapter.ERROR) == BluetoothAdapter.STATE_OFF) {
+                        log("Bluetooth desligado. Ative novamente para reconectar ou buscar dispositivos.")
+                    }
+                }
+                BluetoothAdapter.STATE_ON -> {
+                    updateReconnectButton()
+                    log("Bluetooth ligado. A reconexão continua manual.")
+                }
+                BluetoothAdapter.STATE_TURNING_ON -> updateReconnectButton()
             }
         }
     }
@@ -162,7 +172,8 @@ class BleDiagnosticActivity : Activity() {
             connectionState.state == BleConnectionState.State.DISCOVERING ->
                 "Conectado. Identificando serviços Bluetooth..."
             connectionState.state == BleConnectionState.State.READING ->
-                "Lendo nome, aparência e bateria..."
+                if (vendorReadActive) "Lendo características proprietárias autorizadas..."
+                else "Lendo características GATT padronizadas..."
             connectionState.state == BleConnectionState.State.READY ->
                 "Serviços identificados. Você pode ler os dados básicos."
             else -> "Desconectado. Toque em Buscar relógios para começar."
@@ -273,11 +284,13 @@ class BleDiagnosticActivity : Activity() {
                 }
             } else {
                 if (gatt === connection) {
+                        val shouldAlert = lostConnectionAlert &&
+                            connectionState.canAlertOnLoss && bluetoothAvailable()
                         resetSession()
                         gatt = null
                         transition(BleConnectionState.Event.CLOSED)
                         log("Conexão encerrada. Código: " + status)
-                        if (lostConnectionAlert && status != BluetoothGatt.GATT_SUCCESS) {
+                        if (shouldAlert && !isFinishing && !isDestroyed) {
                             try {
                                 ToneGenerator(AudioManager.STREAM_ALARM, 90).also { tone ->
                                     tone.startTone(ToneGenerator.TONE_CDMA_ALERT_CALL_GUARD, 1200)
@@ -426,6 +439,13 @@ class BleDiagnosticActivity : Activity() {
                                 .setTitle("QR Code do XS-1")
                                 .setMessage(value.take(4000) + "\n\nO QR Code ainda não foi validado como credencial de conexão Bluetooth.")
                                 .setPositiveButton("Fechar", null)
+                                .setNeutralButton("Compartilhar resumo") { _, _ ->
+                                    val safe = BleReportSanitizer.sanitizeQrContent(value)
+                                    startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).apply {
+                                        type = "text/plain"
+                                        putExtra(Intent.EXTRA_TEXT, safe)
+                                    }, "Compartilhar resumo do QR Code"))
+                                }
                                 .show()
                         }
                     }
@@ -488,7 +508,7 @@ class BleDiagnosticActivity : Activity() {
                 val address = reconnectPolicy.address() ?: return@setOnClickListener
                 if (!reconnectPolicy.available(scanning,
                         connectionState.state == BleConnectionState.State.DISCONNECTED,
-                        found.containsKey(address))) return@setOnClickListener
+                        found.containsKey(address), bluetoothAvailable())) return@setOnClickListener
                 inspect(address)
             }
             styleButton(this)
@@ -501,8 +521,8 @@ class BleDiagnosticActivity : Activity() {
             setOnClickListener {
                 val connection = gatt ?: return@setOnClickListener
                 if (readQueue.isEmpty()) return@setOnClickListener
-                if (!transition(BleConnectionState.Event.READ)) return@setOnClickListener
                 vendorReadActive = false
+                if (!transition(BleConnectionState.Event.READ)) return@setOnClickListener
                 readRequested = true
                 readSequence.start(readQueue)
                 isEnabled = false
@@ -523,8 +543,12 @@ class BleDiagnosticActivity : Activity() {
                     .setMessage("Ler até 8 características proprietárias com propriedade READ. Nenhum comando de escrita será enviado. Alguns dispositivos podem reagir a leituras. Continuar?")
                     .setNegativeButton("Cancelar", null)
                     .setPositiveButton("Ler") { _, _ ->
-                        if (gatt !== connection || !transition(BleConnectionState.Event.READ)) return@setPositiveButton
+                        if (gatt !== connection || connectionState.state != BleConnectionState.State.READY) return@setPositiveButton
                         vendorReadActive = true
+                        if (!transition(BleConnectionState.Event.READ)) {
+                            vendorReadActive = false
+                            return@setPositiveButton
+                        }
                         readRequested = true
                         readSequence.start(vendorReadQueue)
                         readButton.isEnabled = false
@@ -817,12 +841,20 @@ class BleDiagnosticActivity : Activity() {
         }
     }
 
+    private fun bluetoothAvailable(): Boolean =
+        try { permitted() && adapter?.isEnabled == true } catch (_: SecurityException) { false }
+
+    override fun onResume() {
+        super.onResume()
+        updateReconnectButton()
+    }
+
     private fun updateReconnectButton() {
         if (::reconnectButton.isInitialized) {
             val address = reconnectPolicy.address()
             reconnectButton.isEnabled = reconnectPolicy.available(scanning,
                 connectionState.state == BleConnectionState.State.DISCONNECTED,
-                address != null && found.containsKey(address))
+                address != null && found.containsKey(address), bluetoothAvailable())
         }
     }
 
@@ -860,6 +892,11 @@ class BleDiagnosticActivity : Activity() {
         if (!permitted()) {
             pendingBleAction.request(PendingBleAction.Action.Inspect(address))
             requestPermissions(requiredPermissions(), 120)
+            return
+        }
+        if (!bluetoothAvailable()) {
+            log("Ative o Bluetooth antes de conectar.")
+            updateReconnectButton()
             return
         }
         val device = found[address] ?: return
