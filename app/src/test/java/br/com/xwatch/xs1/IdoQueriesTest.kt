@@ -26,6 +26,11 @@ class IdoQueriesTest {
         assertNull(IdoQueries.parse(IdoQueries.Query.FEATURES, ByteArray(513) { 2 }))
     }
 
+    @Test fun naoAceitaIdentificacaoSemPayloadCompleto() {
+        assertNull(IdoQueries.parse(IdoQueries.Query.DEVICE_INFO, byteArrayOf(2, 1)))
+        assertNull(IdoQueries.parse(IdoQueries.Query.DEVICE_INFO, byteArrayOf(2, 1, 0, 0, 0, 0, 0, 0xFF.toByte())))
+    }
+
     @Test fun reaproveitaDecodificadorValidadoDaIdentificacao() {
         val result = IdoQueries.parse(IdoQueries.Query.DEVICE_INFO, byteArrayOf(2, 1, 0x14, 2, 17, 0, 2, 83))
         assertEquals(0x0214, result!!.deviceInfo!!.deviceId)

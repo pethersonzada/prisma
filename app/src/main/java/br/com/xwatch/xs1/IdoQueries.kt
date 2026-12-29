@@ -28,7 +28,11 @@ object IdoQueries {
         if (packet.size !in 2..512 ||
             (packet[0].toInt() and 0xFF) != 0x02 ||
             (packet[1].toInt() and 0xFF) != expected.code) return null
-        val info = if (expected == Query.DEVICE_INFO) IdoDeviceInfo.decode(packet) else null
+        // A resposta de identificação exige o pacote completo; não aceitar
+        // apenas o cabeçalho como sucesso da consulta.
+        val info = if (expected == Query.DEVICE_INFO) {
+            IdoDeviceInfo.decode(packet) ?: return null
+        } else null
         return Reply(expected, hex(packet), info)
     }
 }
