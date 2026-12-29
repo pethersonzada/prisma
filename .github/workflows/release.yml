@@ -44,6 +44,7 @@ jobs:
             [[ "$VERSION" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)-beta\.(0|[1-9][0-9]*)$ ]] || exit 1
           fi
           [[ "$CODE" =~ ^[1-9][0-9]*$ ]] || exit 1
+          (( ${#CODE} <= 10 )) && (( 10#$CODE <= 2100000000 )) || { echo "::error::versionCode fora do limite permitido."; exit 1; }
           echo "TAG=v$VERSION" >> "$GITHUB_ENV"
           echo "VERSION=$VERSION" >> "$GITHUB_ENV"
           echo "VERSION_CODE=$CODE" >> "$GITHUB_ENV"
@@ -129,6 +130,11 @@ jobs:
           fi
           NEW_CODE="$("$AAPT" dump badging "$APK" | sed -n "s/.*versionCode='\([0-9]*\)'.*/\1/p" | head -n 1)"
           [[ "$NEW_CODE" == "$VERSION_CODE" ]] || { echo "::error::versionCode do APK diverge da entrada."; exit 1; }
+          BADGING="$("$AAPT" dump badging "$APK")"
+          APK_VERSION="$(printf '%s\n' "$BADGING" | sed -nE "s/^package:.*versionName='([^']+)'.*/\1/p" | head -n 1)"
+          [[ "$APK_VERSION" == "$VERSION" ]] || { echo "::error::versionName do APK diverge da versão solicitada."; exit 1; }
+          APK_PACKAGE="$(printf '%s\n' "$BADGING" | sed -nE "s/^package: name='([^']+)'.*/\1/p" | head -n 1)"
+          [[ "$APK_PACKAGE" == "br.com.xwatch.xs1" ]] || { echo "::error::Pacote Android inesperado: $APK_PACKAGE"; exit 1; }
           mkdir -p "$RUNNER_TEMP/releases-anteriores"
           gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq '.[] | select(.draft == false) | .assets[]? | select(.name | endswith(".apk")) | .id' > "$RUNNER_TEMP/releases-anteriores/ids.txt"
           if [[ ! -s "$RUNNER_TEMP/releases-anteriores/ids.txt" ]]; then
@@ -137,7 +143,13 @@ jobs:
           else
             while read -r ASSET_ID; do
               OLD="$RUNNER_TEMP/releases-anteriores/$ASSET_ID.apk"
-              gh api -H "Accept: application/octet-stream" "repos/$GITHUB_REPOSITORY/releases/assets/$ASSET_ID" > "$OLD"
+              curl --fail --silent --show-error --location --retry 3 \
+                --header "Authorization: Bearer $GH_TOKEN" \
+                --header "Accept: application/octet-stream" \
+                --header "X-GitHub-Api-Version: 2022-11-28" \
+                "https://api.github.com/repos/$GITHUB_REPOSITORY/releases/assets/$ASSET_ID" \
+                --output "$OLD"
+              test -s "$OLD" || { echo "::error::APK anterior vazio: $ASSET_ID"; exit 1; }
               "$SIGNER" verify "$OLD" >/dev/null || { echo "::error::APK anterior inválido: $ASSET_ID"; exit 1; }
               OLD_CERT="$("$SIGNER" verify --print-certs "$OLD" | sed -nE 's/.*certificate SHA-256 digest:[[:space:]]*([[:xdigit:]]{64}).*/\1/p' | head -n 1)"
               [[ "$OLD_CERT" =~ ^[[:xdigit:]]{64}$ ]] || { echo "::error::Certificado anterior indisponível: $ASSET_ID"; exit 1; }
