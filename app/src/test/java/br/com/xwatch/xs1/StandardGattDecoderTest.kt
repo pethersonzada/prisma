@@ -18,6 +18,14 @@ class StandardGattDecoderTest {
         assertEquals("Nome GAP: XS?1", StandardGattDecoder.decode("2a00", "XS\n1".toByteArray()))
         assertNull(StandardGattDecoder.decode("0af7", byteArrayOf(1)))
     }
+    @Test fun decodesStandardDeviceInformationSafely() {
+        assertEquals("Fabricante: Exemplo", StandardGattDecoder.decode("2a29", "Exemplo".toByteArray()))
+        assertEquals("Modelo: XS?1", StandardGattDecoder.decode("2a24", "XS\n1".toByteArray()))
+        assertEquals("Revisão de hardware: 1.0", StandardGattDecoder.decode("2a27", "1.0".toByteArray()))
+        assertEquals("Revisão de firmware: 2.0", StandardGattDecoder.decode("2a26", "2.0".toByteArray()))
+        assertEquals("Fabricante: resposta inválida", StandardGattDecoder.decode("2a29", byteArrayOf()))
+        assertNull(StandardGattDecoder.decode("0af7", "teste".toByteArray()))
+    }
     @Test fun rejectsEmptyGapName() {
         assertEquals("Nome GAP: resposta inválida", StandardGattDecoder.decode("2a00", byteArrayOf()))
     }
