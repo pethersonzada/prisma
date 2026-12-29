@@ -4,13 +4,20 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class BleConnectionStateTest {
-    @Test fun normalReadLifecycle() {
+    @Test fun normalReadLifecycleAllowsRepeatedReadsWithoutDisconnecting() {
         val machine = BleConnectionState()
         listOf(BleConnectionState.Event.CONNECT, BleConnectionState.Event.CONNECTED,
-            BleConnectionState.Event.SERVICES_READY, BleConnectionState.Event.READ,
-            BleConnectionState.Event.FINISH_READ, BleConnectionState.Event.CLOSED).forEach {
+            BleConnectionState.Event.SERVICES_READY).forEach {
             assertTrue(machine.dispatch(it))
         }
+        repeat(3) {
+            assertTrue(machine.dispatch(BleConnectionState.Event.READ))
+            assertEquals(BleConnectionState.State.READING, machine.state)
+            assertTrue(machine.dispatch(BleConnectionState.Event.FINISH_READ))
+            assertEquals(BleConnectionState.State.READY, machine.state)
+        }
+        assertTrue(machine.dispatch(BleConnectionState.Event.DISCONNECT))
+        assertTrue(machine.dispatch(BleConnectionState.Event.CLOSED))
         assertEquals(BleConnectionState.State.DISCONNECTED, machine.state)
     }
 
