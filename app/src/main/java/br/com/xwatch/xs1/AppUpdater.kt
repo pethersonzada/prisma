@@ -62,21 +62,25 @@ object AppUpdater {
             conn.inputStream.bufferedReader().use { it.readText() }
         } finally { conn.disconnect() }
         val releases = JSONArray(body)
-        return (0 until releases.length()).map { releases.getJSONObject(it) }
+        return selectValidRelease(releases, experimental, "v${BuildConfig.VERSION_NAME}")
+    }
+
+    internal fun selectValidRelease(releases: JSONArray, experimental: Boolean, installedTag: String): AppRelease? =
+        (0 until releases.length()).mapNotNull { releases.optJSONObject(it) }
             .filter { acceptsRelease(it.optString("tag_name"), it.optBoolean("prerelease"), it.optBoolean("draft"), experimental) }
             .sortedWith { a, b ->
                 version(b.optString("tag_name"))!!.compareTo(version(a.optString("tag_name"))!!)
             }
             .firstNotNullOfOrNull { release ->
                 val assets = release.optJSONArray("assets") ?: JSONArray()
-                (0 until assets.length()).map { assets.getJSONObject(it) }
-                    .firstOrNull { it.optString("name").endsWith(".apk", ignoreCase = true) }
-                    ?.let { asset ->
+                (0 until assets.length()).mapNotNull { assets.optJSONObject(it) }
+                    .filter { it.optString("name").endsWith(".apk", ignoreCase = true) }
+                    .map { asset ->
                         AppRelease(release.optString("tag_name"), release.optString("body"),
-                            asset.getLong("id"), asset.optString("digest"), asset.optLong("size"))
+                            asset.optLong("id"), asset.optString("digest"), asset.optLong("size"))
                     }
+                    .firstOrNull { validReleaseMetadata(it, installedTag) }
             }
-    }
 
     fun isNewer(tag: String, installedTag: String = "v${BuildConfig.VERSION_NAME}"): Boolean {
         val remote = version(tag) ?: return false

@@ -4,6 +4,8 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.net.URL
+import org.json.JSONArray
+import org.json.JSONObject
 
 class AppUpdaterVersionTest {
     @Test fun validatesReleaseMetadataBeforeNetworkAccess() {
@@ -14,6 +16,20 @@ class AppUpdaterVersionTest {
         assertFalse(AppUpdater.validReleaseMetadata(valid.copy(digest = "sha256:broken"), "v1.0.0"))
         assertFalse(AppUpdater.validReleaseMetadata(valid, "v2.0.0"))
         assertFalse(AppUpdater.validReleaseMetadata(valid, "v3.0.0"))
+    }
+
+    @Test fun skipsMalformedAndOlderReleaseAssets() {
+        fun asset(id: Long, digest: String, size: Long) = JSONObject()
+            .put("name", "xwatch.apk").put("id", id).put("digest", digest).put("size", size)
+        fun release(tag: String, asset: JSONObject) = JSONObject()
+            .put("tag_name", tag).put("draft", false).put("prerelease", false)
+            .put("assets", JSONArray().put(asset))
+        val releases = JSONArray()
+            .put(release("v4.0.0", asset(1, "sha256:invalid", 1024)))
+            .put(release("v3.0.0", asset(2, "sha256:" + "a".repeat(64), 1024)))
+            .put(release("v2.0.0", asset(3, "sha256:" + "b".repeat(64), 1024)))
+        assertTrue(AppUpdater.selectValidRelease(releases, false, "v2.0.0")?.tag == "v3.0.0")
+        assertTrue(AppUpdater.selectValidRelease(releases, false, "v3.0.0") == null)
     }
 
     @Test fun newerBetaIsRecognized() {
