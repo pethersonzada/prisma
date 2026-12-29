@@ -32,3 +32,14 @@ O workflow `Publicar Android` exige os segredos `ANDROID_KEYSTORE_BASE64`, `ANDR
 O último segredo contém **somente os 64 dígitos hexadecimais do SHA-256 do certificado de assinatura confiável**, extraído de um APK já autenticado como legítimo. Não use o SHA-256 do arquivo APK: é outro valor. Para consultar o certificado de um APK confiável, use `apksigner verify --print-certs arquivo.apk` e confira a linha `certificate SHA-256 digest`. Compare a origem do APK antes de confiar nesse resultado.
 
 Quando configurado em Settings > Secrets and variables > Actions > Repository secrets, o workflow falha se esse segredo for inválido ou diferente do certificado usado no APK candidato. Na ausência dele, a comparação de continuidade com todos os APKs anteriormente publicados permanece obrigatória; o checklist exige sua configuração antes da próxima publicação. Também compara certificados e `versionCode` com os APKs de releases anteriores. Não execute o workflow sem verificar previamente a identidade da chave e a progressão de versão: seu acionamento manual **publica uma release** após as validações.
+
+
+## Procedimento de publicação Android
+
+**Canal:** [Publicar Android](https://github.com/pethersonzada/xwatch-xs1/actions/workflows/release.yml), acionamento manual na `main`. `experimental` usa `X.Y.Z-beta.N` e gera pré-release; `stable` usa `X.Y.Z`. A publicação do **aplicativo Android** não autoriza gravação de firmware no relógio.
+
+**Pré-requisitos:** código aprovado; `version` inédita; `version_code` inteiro estritamente maior que todos os APKs anteriores; segredos `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD`, `XWATCH_RELEASE_TOKEN` pertencente a `pethersonzada` e preferencialmente `XWATCH_SIGNING_CERT_SHA256` extraído de APK confiável. Preservar a chave de assinatura original.
+
+**Passos:** em Actions, selecionar **Run workflow** na `main`, informar `confirmation=PUBLICAR`, versão sem prefixo `v`, código e canal. O workflow verifica origem, tags existentes, executa testes e lint, compila APK assinado, valida pacote `br.com.xwatch.xs1`, certificado e histórico de `versionCode`, gera `SHA256SUMS.txt` e publica em [Releases](https://github.com/pethersonzada/xwatch-xs1/releases). Depois, conferir tipo de release, arquivos e checksum, instalar em aparelho de teste e validar BLE somente com operações autorizadas.
+
+**Falhas:** verificar logs e se tag/release já existem antes de reexecutar; nunca sobrescrever tags, trocar certificado, reduzir `versionCode` ou forçar atualização de firmware. Uma publicação anterior não é desfeita automaticamente. Alterações no pipeline passam por PR; commits devem ter autor e committer `pethersonzada`, sem bots.
