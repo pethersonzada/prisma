@@ -115,6 +115,7 @@ class BleDiagnosticActivity : Activity() {
     private fun log(message:String) = session.log(message)
     override fun onCreate(savedInstanceState:Bundle?) {
         super.onCreate(savedInstanceState)
+        prefs.edit().remove("notification_opt_in").remove("notification_verified").remove("notification_verified_address").apply()
         session=BleSessionOwner.attach(this)
         val light = resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK != android.content.res.Configuration.UI_MODE_NIGHT_YES
         androidx.core.view.WindowInsetsControllerCompat(window,window.decorView).apply {
@@ -324,17 +325,10 @@ class BleDiagnosticActivity : Activity() {
         }
         button(parent,"Alerta de perda de conexão"){session.alert(!state.alert)}
         button(parent,"Central de alarmes"){alarmsDialog()}
-        card(parent,"Notificações do celular","Envelope ID115 de referência. Encaminhamento real exige confirmação física do teste.")
-        button(parent,"Configurar notificações"){notificationDialog()}
-        button(parent,"Notificação de teste",false,{it.ready && it.ido}){
+        card(parent,"Notificações do celular","Encaminhamento automático indisponível nesta edição APK direta. O acesso às notificações de outros apps foi removido por privacidade e proteção antifraude do Play Protect. A notificação da própria conexão BLE continua disponível.")
+        button(parent,"Teste BLE com texto sintético",false,{it.ready && it.ido}){
             val epoch=state.epoch;confirm("Teste ID115","Enviar apenas texto sintético XWatch / Teste BLE? Confira a tela do relógio."){
                 session.notification(epoch,1,"XWatch","Teste BLE",true)
-            }
-        }
-        button(parent,"Confirmar teste no relógio"){val verified=prefs.getBoolean("notification_verified",false)
-            confirm("Encaminhamento real",if(verified)"Revogar confirmação e parar encaminhamento?" else "Você viu a notificação de teste no XS-1? Só confirme se observou. O filtro opt-in e a lista de apps continuam necessários."){
-                if(verified)prefs.edit().putBoolean("notification_verified",false).remove("notification_verified_address").apply()
-                else if(!session.confirmNotificationTest())log("Confirmação não registrada: lembre o dispositivo e conclua o teste com ACK nesta sessão.")
             }
         }
         button(parent,"Avançado"){showPage(4)}
@@ -569,21 +563,6 @@ class BleDiagnosticActivity : Activity() {
             },existing?.hour ?: 7,existing?.minute ?: 0,true).show()
         }.setNegativeButton("Cancelar",null).show()
     }
-    private fun notificationDialog(){
-        val enabled=prefs.getBoolean("notification_opt_in",false)
-        val screen=prefs.getBoolean("notification_screen_filter",true)
-        AlertDialog.Builder(this).setTitle("Notificações • filtro local")
-            .setItems(arrayOf(if(enabled)"Desativar filtro" else "Ativar filtro (opt-in)","Permissão de acesso no Android","Aplicativos permitidos",if(screen)"Aceitar com tela ligada" else "Ignorar com tela ligada","Eventos elegíveis: ${prefs.getLong("notification_eligible_count",0)}")){_,i->
-                when(i){
-                    0->confirm("Privacidade","O filtro não guarda texto; pode encaminhar após confirmação física do teste. ${if(enabled)"Desativar?" else "Ativar?"}"){prefs.edit().putBoolean("notification_opt_in",!enabled).apply()}
-                    1->startActivity(Intent(android.provider.Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
-                    2->{val apps=listOf("WhatsApp" to "com.whatsapp","Instagram" to "com.instagram.android","SMS Google" to "com.google.android.apps.messaging","Telefone Google" to "com.google.android.dialer","WhatsApp Business" to "com.whatsapp.w4b")
-                        val allowed=store.allowedApps()
-                        AlertDialog.Builder(this).setMultiChoiceItems(apps.map{it.first}.toTypedArray(),BooleanArray(apps.size){apps[it].second in allowed}){_,index,on->store.allowApp(apps[index].second,on)}.setPositiveButton("OK",null).show()}
-                    3->prefs.edit().putBoolean("notification_screen_filter",!screen).apply()
-                }
-            }.show()
-    }
     override fun onRequestPermissionsResult(code:Int,permissions:Array<out String>,results:IntArray) {
         super.onRequestPermissionsResult(code,permissions,results)
         if(code==120 || code==124){val action=permissionAction;permissionAction=null
@@ -748,3 +727,4 @@ class BleDiagnosticActivity : Activity() {
     }
 
 }
+

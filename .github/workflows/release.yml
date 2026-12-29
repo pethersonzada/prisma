@@ -97,6 +97,8 @@ jobs:
         run: |
           set -euo pipefail
           gradle --no-daemon :app:testReleaseUnitTest :app:lintRelease :app:assembleRelease -PreleaseVersion="$VERSION" -PreleaseCode="$VERSION_CODE"
+      - name: Auditar permissões do APK assinado
+        run: bash scripts/audit-direct-apk.sh app/build/outputs/apk/release/app-release.apk
       - name: Validar assinatura e gerar checksum
         run: |
           set -euo pipefail
@@ -190,3 +192,4 @@ jobs:
       - name: Limpar arquivo de assinatura
         if: always()
         run: rm -f "$RUNNER_TEMP/xwatch-release.jks"
+

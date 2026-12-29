@@ -23,6 +23,14 @@ jobs:
           gradle-version: '8.9'
       - name: Executar testes unitários e compilar APK
         run: gradle --no-daemon :app:testDebugUnitTest :app:lintDebug :app:assembleDebug :app:testReleaseUnitTest :app:lintRelease :app:assembleRelease
+      - name: Auditar manifests e permissões dos APKs Debug e Release
+        run: bash scripts/audit-direct-apk.sh app/build/outputs/apk/debug/*.apk app/build/outputs/apk/release/*.apk
+      - name: Guardar manifests inspecionados
+        uses: actions/upload-artifact@v4
+        with:
+          name: xwatch-manifest-audit
+          path: app/build/reports/manifest-audit/*.xml
+          if-no-files-found: error
       - name: Exibir erros do lint
         if: failure()
         run: |
@@ -35,3 +43,4 @@ jobs:
           name: xwatch-xs1-debug
           path: app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
+

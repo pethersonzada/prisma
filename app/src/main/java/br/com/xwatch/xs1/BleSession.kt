@@ -1212,10 +1212,10 @@ class BleSession(context: Context) {
     fun probe(expected: Long) = withReady(expected) { startHealthProbe(it) }
     fun syncHealth(expected:Long,types:List<IdoHealthV3.Type>) = withReady(expected) { startHealthProbe(it,types) }
     fun notification(expected:Long,type:Int,title:String,text:String,test:Boolean):Boolean {
+        if(!test)return false // Direct APK: no forwarding of other apps’ notifications.
         val connection=gatt ?: return false
         val now=android.os.SystemClock.elapsedRealtime()
         if(epoch!=expected || !active || !idoChannels || idoActive || connectionState.state!=BleConnectionState.State.READY ||
-            (!test && (!companionPrefs.getBoolean("notification_opt_in",false) || !companionPrefs.getBoolean("notification_verified",false) || currentAddress!=confirmedAddress || currentAddress!=companionPrefs.getString("notification_verified_address",null))) ||
             (lastNotificationAt!=0L && now-lastNotificationAt<2000))return false
         lastNotificationAt=now
         notificationExchange=IdoNotifications.Exchange(IdoNotifications.message(type,title,text),test)
@@ -1303,3 +1303,4 @@ class BleSession(context: Context) {
         handler.removeCallbacksAndMessages(null)
     }
 }
+
