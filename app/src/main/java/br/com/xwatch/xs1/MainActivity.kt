@@ -24,11 +24,11 @@ class MainActivity : Activity() {
         button.isAllCaps = false
         button.textSize = 15f
         button.minHeight = dp(52)
-        button.setTextColor(if (primary) Color.WHITE else Color.rgb(23, 55, 75))
+        button.setTextColor(if (primary) Color.WHITE else getColor(R.color.brand_ink))
         button.background = GradientDrawable().apply {
-            setColor(if (primary) Color.rgb(0, 111, 122) else Color.WHITE)
+            setColor(if (primary) getColor(R.color.brand_accent) else getColor(R.color.brand_surface))
             cornerRadius = dp(14).toFloat()
-            setStroke(dp(1), Color.rgb(211, 223, 229))
+            setStroke(dp(1), getColor(R.color.brand_border))
         }
     }
 
@@ -37,19 +37,19 @@ class MainActivity : Activity() {
         val layout = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(20), dp(32), dp(20), dp(28))
-            setBackgroundColor(Color.rgb(247, 249, 252))
+            setBackgroundColor(getColor(R.color.brand_background))
         }
         fun space(height: Int) { layout.addView(TextView(this).apply { minHeight = dp(height) }) }
         val title = TextView(this).apply {
             text = "XWatch XS-1"
             textSize = 28f
-            setTextColor(Color.rgb(19, 43, 60))
+            setTextColor(getColor(R.color.brand_ink))
             setTypeface(null, Typeface.BOLD)
         }
         val info = TextView(this).apply {
             text = "Versão instalada: ${BuildConfig.VERSION_NAME}"
             textSize = 14f
-            setTextColor(Color.rgb(80, 99, 112))
+            setTextColor(getColor(R.color.brand_muted))
         }
         val channels = RadioGroup(this).apply { orientation = RadioGroup.HORIZONTAL }
         val stable = RadioButton(this).apply { text = "Estável"; id = R.id.update_channel_stable }
@@ -61,9 +61,9 @@ class MainActivity : Activity() {
         val result = TextView(this).apply {
             text = "Nenhuma consulta realizada."
             textSize = 14f
-            setTextColor(Color.rgb(45, 65, 76))
+            setTextColor(getColor(R.color.brand_ink))
             setPadding(dp(14), dp(14), dp(14), dp(14))
-            setBackgroundColor(Color.WHITE)
+            setBackgroundColor(getColor(R.color.brand_surface))
         }
         val check = Button(this).apply { text = "Verificar atualizações" }
         val download = Button(this).apply { text = "Baixar e instalar"; isEnabled = false }
@@ -156,13 +156,13 @@ class MainActivity : Activity() {
             text = "Conectar ao XWatch"
             textSize = 18f
             setTypeface(null, Typeface.BOLD)
-            setTextColor(Color.rgb(19, 43, 60))
+            setTextColor(getColor(R.color.brand_ink))
         })
         space(6)
         layout.addView(TextView(this).apply {
             text = "Encontre o relógio, conecte por Bluetooth e veja bateria, nome e serviços disponíveis. Tudo em modo somente leitura."
             textSize = 14f
-            setTextColor(Color.rgb(80, 99, 112))
+            setTextColor(getColor(R.color.brand_muted))
         })
         space(12)
         layout.addView(Button(this).apply {
@@ -175,7 +175,7 @@ class MainActivity : Activity() {
             text = "Versão do aplicativo"
             textSize = 18f
             setTypeface(null, Typeface.BOLD)
-            setTextColor(Color.rgb(19, 43, 60))
+            setTextColor(getColor(R.color.brand_ink))
         })
         space(8)
         layout.addView(channels)

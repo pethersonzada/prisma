@@ -11,13 +11,13 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE"/>
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
-    <application android:allowBackup="false" android:fullBackupContent="false" android:icon="@mipmap/ic_launcher" android:label="XWatch XS-1" android:theme="@android:style/Theme.Material.Light.NoActionBar" android:usesCleartextTraffic="false">
+    <application android:allowBackup="false" android:fullBackupContent="false" android:icon="@mipmap/ic_launcher" android:label="XWatch XS-1" android:theme="@style/Theme.XWatch" android:usesCleartextTraffic="false">
         <provider android:name="androidx.core.content.FileProvider"
             android:authorities="${applicationId}.provider" android:exported="false"
             android:grantUriPermissions="true">
             <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/file_paths"/>
         </provider>
-        <!-- A tela programática mantém GATT, callbacks e relatório em rotações. -->
+        <!-- A sessão BLE pertence ao gerenciador compartilhado, não à Activity. -->
         <activity android:name=".BleDiagnosticActivity" android:exported="true"
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize">
             <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>

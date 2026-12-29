@@ -28,11 +28,12 @@ class BleDiagnosticActivity : Activity() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val store by lazy { CompanionStore(applicationContext) }
     private val prefs by lazy { getSharedPreferences("companion", MODE_PRIVATE) }
-    private val background = Color.rgb(16,24,32)
-    private val surface = Color.rgb(27,39,49)
-    private val ink = Color.rgb(248,250,252)
-    private val accent = Color.rgb(16,185,129)
-    private val muted = Color.rgb(160,178,188)
+    private val background get() = getColor(R.color.brand_background)
+    private val surface get() = getColor(R.color.brand_surface)
+    private val ink get() = getColor(R.color.brand_ink)
+    private val accent get() = getColor(R.color.brand_accent)
+    private val muted get() = getColor(R.color.brand_muted)
+    private val activeInk get() = getColor(R.color.brand_active_text)
     private val state get() = session.state.value
     private val report get() = state.report
     private var permissionAction: (() -> Unit)? = null
@@ -73,7 +74,7 @@ class BleDiagnosticActivity : Activity() {
     private lateinit var nav: LinearLayout
     private fun dp(n: Int) = (n*resources.displayMetrics.density).toInt()
     private fun box(color:Int=surface,radius:Int=16) = GradientDrawable().apply {
-        setColor(color); cornerRadius=dp(radius).toFloat(); setStroke(dp(1),Color.rgb(43,60,72))
+        setColor(color); cornerRadius=dp(radius).toFloat(); setStroke(dp(1),getColor(R.color.brand_border))
     }
     private fun column() = LinearLayout(this).apply { orientation=LinearLayout.VERTICAL }
     private fun page() = column().apply { setPadding(dp(20),dp(12),dp(20),dp(24)) }
@@ -93,7 +94,7 @@ class BleDiagnosticActivity : Activity() {
     private fun button(parent:LinearLayout,label:String,primary:Boolean=false, enabled: ((BleSession.Snapshot)->Boolean)?=null, action:()->Unit):Button =
         Button(this).apply {
             text=label;isAllCaps=false;textSize=14f; minHeight=dp(48)
-            setTextColor(if(primary) this@BleDiagnosticActivity.background else ink);background=box(if(primary)accent else surface,12)
+            setTextColor(if(primary) getColor(R.color.brand_on_accent) else ink);background=box(if(primary)accent else surface,12)
             setPadding(dp(12),dp(7),dp(12),dp(7));setOnClickListener{action()};add(parent,this,8)
             if(enabled!=null){gated.add(this to enabled);isEnabled=enabled(state)}
         }
@@ -111,7 +112,10 @@ class BleDiagnosticActivity : Activity() {
     override fun onCreate(savedInstanceState:Bundle?) {
         super.onCreate(savedInstanceState)
         session=BleSessionOwner.attach(this)
-        window.statusBarColor=background;window.navigationBarColor=background
+        val light = resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK != android.content.res.Configuration.UI_MODE_NIGHT_YES
+        androidx.core.view.WindowInsetsControllerCompat(window,window.decorView).apply {
+            isAppearanceLightStatusBars=light;isAppearanceLightNavigationBars=light
+        }
         buildUi()
         showPage(savedInstanceState?.getInt("page")?.coerceIn(0,4) ?: 0)
         scope.launch { session.state.collect { render(it) } }
@@ -120,7 +124,10 @@ class BleDiagnosticActivity : Activity() {
     private fun buildUi() {
         val shell=column().apply{setBackgroundColor(this@BleDiagnosticActivity.background)}
         val top=TextView(this).apply { text="XWatch XS-1";textSize=23f;setTextColor(ink);setTypeface(null,Typeface.BOLD);setPadding(dp(20),dp(14),dp(20),dp(10)) }
-        shell.addView(top)
+        val header=LinearLayout(this).apply{orientation=LinearLayout.HORIZONTAL;gravity=android.view.Gravity.CENTER_VERTICAL;setPadding(dp(12),0,0,0)}
+        header.addView(ImageView(this).apply{setImageResource(R.drawable.ic_xwatch_foreground);contentDescription=null},LinearLayout.LayoutParams(dp(66),dp(66)))
+        header.addView(top)
+        shell.addView(header)
         scroll=ScrollView(this).apply{isFillViewport=true}
         shell.addView(scroll,LinearLayout.LayoutParams(-1,0,1f))
         nav=LinearLayout(this).apply{orientation=LinearLayout.HORIZONTAL;setBackgroundColor(surface)}
@@ -138,13 +145,13 @@ class BleDiagnosticActivity : Activity() {
     private fun showPage(index:Int) {
         currentPage=index;scroll.removeAllViews();scroll.addView(pages[index]);scroll.scrollTo(0,0)
         pages[index].alpha=.75f;pages[index].animate().alpha(1f).setDuration(150).start()
-        for(i in 0 until nav.childCount)(nav.getChildAt(i) as Button).setTextColor(if(i==index)accent else muted)
+        for(i in 0 until nav.childCount)(nav.getChildAt(i) as Button).setTextColor(if(i==index)activeInk else muted)
         if(index==1)renderHistory()
     }
     private fun buildHome(parent:LinearLayout) {
         heading(parent,"Meu relógio")
         status=card(parent,"Conexão","Desconectado")
-        battery=card(parent,"Bateria","—").apply{textSize=34f;typeface=Typeface.MONOSPACE;setTextColor(accent)}
+        battery=card(parent,"Bateria","—").apply{textSize=34f;typeface=Typeface.MONOSPACE;setTextColor(activeInk)}
         homeSummary=card(parent,"Dados atuais","Ainda não consultados")
         button(parent,"Atualizar bateria",true,{it.ready && it.ido}) { query(IdoQueries.Query.BATTERY) }
         button(parent,"Atualizar atividade",false,{it.ready && it.ido}) { query(IdoQueries.Query.LIVE_DATA) }
@@ -230,7 +237,7 @@ class BleDiagnosticActivity : Activity() {
         heading(parent,"Watchface Studio")
         wallpaperPreview=WatchfacePreview(this).apply{
             scaleType=ImageView.ScaleType.CENTER_CROP
-            setBackgroundColor(surface);contentDescription="Mostrador local com valores simulados"
+            setBackgroundColor(Color.rgb(35,38,41));contentDescription="Mostrador local com valores simulados"
             parent.addView(this,LinearLayout.LayoutParams(dp(220),dp(220)).apply{gravity=android.view.Gravity.CENTER_HORIZONTAL;bottomMargin=dp(12)})
         }
         wallpaperLabel=card(parent,"Prévia local","Horário e métricas simulados. Resolução física não confirmada.")
@@ -239,7 +246,7 @@ class BleDiagnosticActivity : Activity() {
             wallpaperPreview?.let{it.design=it.design.copy(ratio=i)};resizeFace()
         }.show()}
         button(parent,"Cor do relógio"){AlertDialog.Builder(this).setItems(arrayOf("Branco","Verde","Dourado","Preto")){_,i->
-            wallpaperPreview?.ink=listOf(ink,accent,Color.rgb(255,211,110),Color.BLACK)[i]
+            wallpaperPreview?.ink=listOf(Color.WHITE,accent,Color.rgb(255,211,110),Color.BLACK)[i]
         }.show()}
         button(parent,"Posição do horário"){AlertDialog.Builder(this).setItems(arrayOf("Topo","Centro","Base")){_,i->wallpaperPreview?.let{it.design=it.design.copy(position=i)}}.show()}
         button(parent,"Alternar peso da fonte"){wallpaperPreview?.let{it.design=it.design.copy(heavy=!it.design.heavy)}}
@@ -374,7 +381,7 @@ class BleDiagnosticActivity : Activity() {
         button(parent,"Voltar ao dispositivo"){showPage(3)}
     }
     private fun render(s:BleSession.Snapshot) {
-        status.text=s.status;status.setTextColor(if(s.ready)accent else ink)
+        status.text=s.status;status.setTextColor(if(s.ready)activeInk else ink)
         battery.text=s.battery?.let{"$it%"} ?: "—"
         homeSummary.text=s.home;healthSummary.text=s.health;technical.text=s.technical;syncStatus.text=s.sync
         signal.text=s.signal;settingStatus.text=s.settings;controlStatus.text=s.control

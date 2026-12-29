@@ -104,7 +104,7 @@ class XWatchConnectionService : Service() {
         val command = PendingIntent.getService(this,1,Intent(this,XWatchConnectionService::class.java).setAction(action),PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         val updated = if (state.updatedAt > 0) java.text.DateFormat.getTimeInstance(java.text.DateFormat.SHORT).format(java.util.Date(state.updatedAt)) else "—"
         return Notification.Builder(this,CHANNEL)
-            .setSmallIcon(R.mipmap.ic_launcher)
+            .setSmallIcon(R.drawable.ic_xwatch_notification)
             .setContentTitle(state.name)
             .setContentText("${state.status} • bateria ${state.battery?.let { "$it%" } ?: "—"} • $updated")
             .setContentIntent(open).setOnlyAlertOnce(true).setOngoing(true)

@@ -1,5 +1,9 @@
 # XWatch XS-1
 
+<img src="docs/assets/xwatch-logo-fundo-aco.webp" width="140" alt="Marca sobre aço escuro"/> <img src="docs/assets/xwatch-logo-fundo-titanio.webp" width="140" alt="Marca sobre titânio"/>
+
+Identidade visual Aço + Vermelho Leica. O aplicativo acompanha o tema do Android. [Prévia da área segura dos ícones](docs/assets/launcher-safe-zone.png).
+
 Aplicativo Android experimental em Kotlin para investigar o Bluetooth BLE do XWatch Prisma XS-1 e distribuir atualizações do próprio aplicativo.
 
 ## Planejamento

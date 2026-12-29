@@ -1,0 +1,12 @@
+<resources>
+    <color name="brand_background">#232629</color>
+    <color name="brand_surface">#303438</color>
+    <color name="brand_ink">#F8F6EF</color>
+    <color name="brand_muted">#C0BEB4</color>
+    <color name="brand_border">#515556</color>
+    <color name="brand_accent">#C93B2B</color>
+    <color name="brand_active_text">#FF8C7F</color>
+    <color name="brand_chart">#EE6B5B</color>
+    <color name="ic_launcher_background">#232629</color>
+    <color name="brand_on_accent">#FFFFFF</color>
+</resources>

@@ -1,2 +1,12 @@
-<?xml version="1.0" encoding="utf-8"?>
-<resources><color name="ic_launcher_background">#101820</color></resources>
+<resources>
+    <color name="brand_background">#D8D4C8</color>
+    <color name="brand_surface">#EAE7DE</color>
+    <color name="brand_ink">#232629</color>
+    <color name="brand_muted">#55534C</color>
+    <color name="brand_border">#ADA99D</color>
+    <color name="brand_accent">#C93B2B</color>
+    <color name="brand_active_text">#9D281D</color>
+    <color name="brand_chart">#C93B2B</color>
+    <color name="ic_launcher_background">#D8D4C8</color>
+    <color name="brand_on_accent">#FFFFFF</color>
+</resources>
