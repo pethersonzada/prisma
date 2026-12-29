@@ -77,4 +77,57 @@ class AppUpdaterVersionTest {
         assertFalse(AppUpdater.isAllowedDownloadUrl(URL("https://evil.githubusercontent.com/file")))
         assertTrue(AppUpdater.isAllowedDownloadUrl(URL("https://release-assets.githubusercontent.com/file")))
     }
+    private fun beta(number: Int, code: Int, draft: Boolean = false) = JSONObject()
+        .put("tag_name", "v0.1.0-beta.$number").put("prerelease", true).put("draft", draft)
+        .put("body", "APK assinado (versionCode $code).")
+        .put("assets", JSONArray().put(JSONObject().put("name", "xwatch.apk")
+            .put("id", number).put("digest", "sha256:" + "a".repeat(64)).put("size", 1024)))
+
+    @Test fun findsLatestPrereleaseRegardlessOfApiOrder() {
+        val releases = JSONArray().put(beta(9, 11)).put(beta(11, 13))
+            .put(beta(12, 14, draft = true)).put(beta(10, 12))
+        val chosen = AppUpdater.selectAvailableRelease(releases, true, "v0.1.0-beta.9", 11)
+        org.junit.Assert.assertEquals("v0.1.0-beta.11", chosen?.tag)
+        org.junit.Assert.assertEquals(13L, chosen?.versionCode)
+        org.junit.Assert.assertNull(AppUpdater.selectAvailableRelease(releases, false, "v0.1.0-beta.9", 11))
+        org.junit.Assert.assertNull(AppUpdater.selectAvailableRelease(releases, true, "v0.1.0-beta.11", 13))
+    }
+
+    @Test fun distinguishesInvalidNewReleaseFromNoUpdates() {
+        val releases = JSONArray().put(beta(11, 12))
+        val error = org.junit.Assert.assertThrows(IllegalStateException::class.java) {
+            AppUpdater.selectAvailableRelease(releases, true, "v0.1.0-beta.10", 12)
+        }
+        assertTrue(error.message.orEmpty().contains("versionCode"))
+    }
+
+    private class ReleaseConnection(private val status: Int, private val body: String = "[]") :
+        java.net.HttpURLConnection(URL("https://api.github.com/releases")) {
+        var closed = false
+        override fun connect() {}
+        override fun usingProxy() = false
+        override fun disconnect() { closed = true }
+        override fun getResponseCode() = status
+        override fun getInputStream() = body.byteInputStream()
+    }
+
+    @Test fun disablesHttpCacheAndDistinguishesHttpErrors() {
+        val success = ReleaseConnection(200)
+        org.junit.Assert.assertEquals(0, AppUpdater.readReleasePage(success).length())
+        assertFalse(success.useCaches)
+        assertTrue(success.getRequestProperty("Cache-Control").contains("no-cache"))
+        org.junit.Assert.assertEquals("no-cache", success.getRequestProperty("Pragma"))
+        assertTrue(success.closed)
+        for (status in listOf(304, 403, 429, 500)) {
+            val failure = ReleaseConnection(status)
+            val error = org.junit.Assert.assertThrows(IllegalStateException::class.java) {
+                AppUpdater.readReleasePage(failure)
+            }
+            assertTrue(error.message.orEmpty().contains("HTTP $status"))
+            assertTrue(failure.closed)
+        }
+        val invalid = ReleaseConnection(200, "not JSON")
+        org.junit.Assert.assertThrows(org.json.JSONException::class.java) { AppUpdater.readReleasePage(invalid) }
+        assertTrue(invalid.closed)
+    }
 }

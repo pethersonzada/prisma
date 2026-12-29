@@ -7,8 +7,8 @@ android {
         applicationId = "br.com.xwatch.xs1"
         minSdk = 26
         targetSdk = 35
-        versionCode = providers.gradleProperty("releaseCode").orNull?.toInt() ?: 1
-        versionName = providers.gradleProperty("releaseVersion").orNull ?: "0.1.0-beta.1"
+        versionCode = providers.gradleProperty("releaseCode").orNull?.toInt() ?: 13
+        versionName = providers.gradleProperty("releaseVersion").orNull ?: "0.1.0-beta.11"
     }
     buildFeatures { buildConfig = true }
     compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }

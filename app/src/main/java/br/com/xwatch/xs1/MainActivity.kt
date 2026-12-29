@@ -51,7 +51,7 @@ class MainActivity : Activity() {
             setTypeface(null, Typeface.BOLD)
         }
         val info = TextView(this).apply {
-            text = "Versão instalada: ${BuildConfig.VERSION_NAME}"
+            text = "Versão instalada: ${BuildConfig.VERSION_NAME} (código ${BuildConfig.VERSION_CODE})"
             textSize = 14f
             setTextColor(getColor(R.color.brand_muted))
         }
@@ -97,19 +97,19 @@ class MainActivity : Activity() {
                             return@runOnUiThread
                         }
                         selectedRelease = release
-                        val newer = release != null && AppUpdater.isNewer(release.tag)
-                        download.isEnabled = newer
-                        result.text = when {
-                            release == null -> "Nenhuma release com APK encontrada neste canal."
-                            newer -> "Atualização disponível: ${release.tag}\n\n${release.notes.take(1200)}"
-                            else -> "Nenhuma atualização mais recente. Última release: ${release.tag}"
+                        download.isEnabled = release != null
+                        result.text = if (release == null) {
+                            "Nenhuma atualização disponível neste canal."
+                        } else {
+                            val code = release.versionCode?.let { " (código $it)" }.orEmpty()
+                            "Nova versão encontrada: ${release.tag}$code\n\n${release.notes.take(1200)}"
                         }
                         check.isEnabled = true
                     }
                 } catch (e: Exception) {
                     runOnUiThread {
                         if (destroyed || generation != lookupGeneration) return@runOnUiThread
-                        result.text = "Erro na consulta: ${e.message}"
+                        result.text = "Erro ao consultar GitHub: ${e.message ?: e.javaClass.simpleName}"
                         check.isEnabled = true
                     }
                 }
@@ -200,3 +200,4 @@ class MainActivity : Activity() {
         super.onDestroy()
     }
 }
+

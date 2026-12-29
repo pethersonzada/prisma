@@ -14,7 +14,7 @@ import java.net.URL
 import java.security.MessageDigest
 import android.provider.Settings
 
-data class AppRelease(val tag: String, val notes: String, val assetId: Long, val digest: String, val size: Long)
+data class AppRelease(val tag: String, val notes: String, val assetId: Long, val digest: String, val size: Long, val versionCode: Long? = null)
 
 object AppUpdater {
     private const val API = "https://api.github.com/repos/pethersonzada/xwatch-xs1"
@@ -55,17 +55,50 @@ object AppUpdater {
         return !draft && (experimental || !prerelease) && (parsed.beta != null) == prerelease
     }
 
-    fun latest(experimental: Boolean): AppRelease? {
-        val conn = request("$API/releases?per_page=100", "application/vnd.github+json")
-        val body = try {
-            if (conn.responseCode != 200) error("GitHub retornou HTTP ${conn.responseCode}")
-            conn.inputStream.bufferedReader().use { it.readText() }
+    internal fun readReleasePage(conn: HttpURLConnection): JSONArray {
+        try {
+            conn.useCaches = false
+            conn.setRequestProperty("Cache-Control", "no-cache, no-store, max-age=0")
+            conn.setRequestProperty("Pragma", "no-cache")
+            conn.setRequestProperty("User-Agent", "XWatch-XS1")
+            val status = conn.responseCode
+            check(status == 200) { "GitHub retornou HTTP $status" }
+            return JSONArray(conn.inputStream.bufferedReader().use { it.readText() })
         } finally { conn.disconnect() }
-        val releases = JSONArray(body)
-        return selectValidRelease(releases, experimental, "v${BuildConfig.VERSION_NAME}")
     }
 
-    internal fun selectValidRelease(releases: JSONArray, experimental: Boolean, installedTag: String): AppRelease? =
+    fun latest(experimental: Boolean): AppRelease? {
+        val releases = JSONArray()
+        for (page in 1..10) {
+            val batch = readReleasePage(request("$API/releases?per_page=100&page=$page", "application/vnd.github+json"))
+            for (i in 0 until batch.length()) releases.put(batch.get(i))
+            if (batch.length() < 100) {
+                return selectAvailableRelease(releases, experimental, "v${BuildConfig.VERSION_NAME}", BuildConfig.VERSION_CODE.toLong())
+            }
+        }
+        error("Listagem de releases incompleta após 10 páginas")
+    }
+
+    internal fun selectAvailableRelease(releases: JSONArray, experimental: Boolean, installedTag: String, installedCode: Long): AppRelease? {
+        val selected = selectValidRelease(releases, experimental, installedTag, installedCode)
+        val newerPublished = (0 until releases.length()).mapNotNull { releases.optJSONObject(it) }
+            .filter { acceptsRelease(it.optString("tag_name"), it.optBoolean("prerelease"), it.optBoolean("draft"), experimental) }
+            .map { it.optString("tag_name") }
+            .filter { isNewer(it, installedTag) }
+            .maxByOrNull { version(it)!! }
+        check(newerPublished == null || selected?.tag == newerPublished) {
+            "Release $newerPublished sem APK verificável ou com versionCode incompatível"
+        }
+        return selected
+    }
+
+    private fun publishedCode(notes: String): Long? {
+        // Metadado do workflow de publicação, confirmado novamente no APK.
+        val match = Regex("""\(versionCode ([0-9]+)\)""").find(notes) ?: return null
+        return match.groupValues[1].toLongOrNull() ?: 0L
+    }
+
+    internal fun selectValidRelease(releases: JSONArray, experimental: Boolean, installedTag: String, installedCode: Long? = null): AppRelease? =
         (0 until releases.length()).mapNotNull { releases.optJSONObject(it) }
             .filter { acceptsRelease(it.optString("tag_name"), it.optBoolean("prerelease"), it.optBoolean("draft"), experimental) }
             .sortedWith { a, b ->
@@ -77,9 +110,9 @@ object AppUpdater {
                     .filter { it.optString("name").endsWith(".apk", ignoreCase = true) }
                     .map { asset ->
                         AppRelease(release.optString("tag_name"), release.optString("body"),
-                            asset.optLong("id"), asset.optString("digest"), asset.optLong("size"))
+                            asset.optLong("id"), asset.optString("digest"), asset.optLong("size"), publishedCode(release.optString("body")))
                     }
-                    .firstOrNull { validReleaseMetadata(it, installedTag) }
+                    .firstOrNull { validReleaseMetadata(it, installedTag, installedCode) }
             }
 
     fun isNewer(tag: String, installedTag: String = "v${BuildConfig.VERSION_NAME}"): Boolean {
@@ -101,6 +134,7 @@ object AppUpdater {
         fun code(info: PackageInfo): Long =
             if (Build.VERSION.SDK_INT >= 28) info.longVersionCode else info.versionCode.toLong()
         require(code(archive) > code(installed)) { "O APK não possui versionCode superior ao instalado" }
+        require(release.versionCode == null || code(archive) == release.versionCode) { "versionCode do APK diverge da release" }
         fun signers(info: PackageInfo): Set<String> {
             val signatures = if (Build.VERSION.SDK_INT >= 28) info.signingInfo?.apkContentsSigners
                              else info.signatures
@@ -120,14 +154,15 @@ object AppUpdater {
             (url.host == "github.com" || url.host == "objects.githubusercontent.com" || url.host == "release-assets.githubusercontent.com") &&
             (url.port == -1 || url.port == 443) && url.userInfo == null
 
-    internal fun validReleaseMetadata(release: AppRelease, installedTag: String): Boolean =
+    internal fun validReleaseMetadata(release: AppRelease, installedTag: String, installedCode: Long? = null): Boolean =
         isNewer(release.tag, installedTag) && release.assetId > 0 &&
+            (release.versionCode == null || (release.versionCode in 1..2_100_000_000L && (installedCode == null || release.versionCode > installedCode))) &&
             release.size in 1..200_000_000L &&
             release.digest.startsWith("sha256:") &&
             release.digest.removePrefix("sha256:").matches(Regex("[a-fA-F0-9]{64}"))
 
     fun download(context: Context, release: AppRelease, progress: (Long, Long) -> Unit): Uri {
-        require(validReleaseMetadata(release, "v${BuildConfig.VERSION_NAME}")) { "Metadados de atualização inválidos ou versão antiga" }
+        require(validReleaseMetadata(release, "v${BuildConfig.VERSION_NAME}", BuildConfig.VERSION_CODE.toLong())) { "Metadados de atualização inválidos ou versão antiga" }
         val expected = release.digest.removePrefix("sha256:").lowercase()
         require(release.digest.startsWith("sha256:") && expected.matches(Regex("[a-f0-9]{64}"))) {
             "Release sem checksum SHA-256 verificável"
@@ -199,3 +234,4 @@ object AppUpdater {
         context.startActivity(intent)
     }
 }
+
