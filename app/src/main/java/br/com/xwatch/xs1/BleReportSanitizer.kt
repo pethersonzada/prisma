@@ -6,6 +6,11 @@ object BleReportSanitizer {
     private val gapName = Regex("""(?m)^(Nome GAP: )[^\r\n]*?(?= \| \d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$|$)""")
     private val connectionName = Regex("""(?m)^(Conectando para descobrir serviços: )[^|\r\n]+""")
 
+    /** QR content is opaque and may contain credentials or identifiers in arbitrary formats. */
+    fun sanitizeQrContent(text: String): String =
+        if (text.isBlank()) "QR Code sem conteúdo de texto."
+        else "QR Code lido. Conteúdo ocultado por privacidade."
+
     fun sanitize(text: String): String =
         text.replace(bluetoothAddress, "[ENDEREÇO BLE OCULTO]")
             .replace(scanName, "$1[NOME OCULTO]$2")

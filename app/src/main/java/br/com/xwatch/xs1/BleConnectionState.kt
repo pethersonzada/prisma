@@ -8,6 +8,10 @@ class BleConnectionState {
     var state: State = State.DISCONNECTED
         private set
 
+    /** Only a session with confirmed services can produce a loss alert. */
+    val canAlertOnLoss: Boolean
+        get() = state == State.READY || state == State.READING
+
     fun dispatch(event: Event): Boolean {
         val next = when (event) {
             Event.CONNECT -> if (state == State.DISCONNECTED) State.CONNECTING else null
