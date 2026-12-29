@@ -28,6 +28,7 @@ import androidx.core.content.FileProvider
 import androidx.core.content.ContextCompat
 import java.io.File
 import org.json.JSONObject
+import com.google.mlkit.vision.codescanner.GmsBarcodeScanning
 import android.media.AudioManager
 import android.media.ToneGenerator
 import android.graphics.Color
@@ -396,6 +397,35 @@ class BleDiagnosticActivity : Activity() {
         }
         styleButton(scanButton, true)
         root.addView(scanButton)
+        val qrButton = Button(this).apply {
+            text = "Ler QR Code do relógio"
+            setOnClickListener {
+                GmsBarcodeScanning.getClient(this@BleDiagnosticActivity).startScan()
+                    .addOnSuccessListener { barcode ->
+                        val value = barcode.rawValue.orEmpty()
+                        if (value.isBlank()) {
+                            log("QR Code sem conteúdo de texto reconhecível.")
+                        } else {
+                            log("QR Code lido. Conteúdo disponível para análise.")
+                            AlertDialog.Builder(this@BleDiagnosticActivity)
+                                .setTitle("QR Code do XS-1")
+                                .setMessage(value.take(4000) + "\\n\\nO QR Code ainda não foi validado como credencial de conexão Bluetooth.")
+                                .setPositiveButton("Fechar", null)
+                                .setNeutralButton("Compartilhar") { _, _ ->
+                                    startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).apply {
+                                        type = "text/plain"
+                                        putExtra(Intent.EXTRA_TEXT, value)
+                                    }, "Compartilhar conteúdo do QR Code"))
+                                }.show()
+                        }
+                    }
+                    .addOnFailureListener { error ->
+                        log("Não foi possível ler QR Code: " + (error.localizedMessage ?: "scanner indisponível"))
+                    }
+            }
+        }
+        styleButton(qrButton)
+        root.addView(qrButton)
         addSpace(8)
         val scanControls = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         val stopButton = Button(this).apply {
