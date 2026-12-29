@@ -21,6 +21,9 @@ class IdoQueriesTest {
 
     @Test fun rejeitaPacotesIncompatíveis() {
         assertNull(IdoQueries.parse(IdoQueries.Query.FEATURES, byteArrayOf(2)))
+        assertNull(IdoQueries.parse(IdoQueries.Query.FEATURES, byteArrayOf(2, 2)))
+        assertNull(IdoQueries.parse(IdoQueries.Query.BATTERY, byteArrayOf(2, 5)))
+        assertNull(IdoQueries.parse(IdoQueries.Query.EXTENDED_FEATURES, byteArrayOf(2, 7)))
         assertNull(IdoQueries.parse(IdoQueries.Query.FEATURES, byteArrayOf(2, 5, 0)))
         assertNull(IdoQueries.parse(IdoQueries.Query.FEATURES, byteArrayOf(3, 2, 0)))
         assertNull(IdoQueries.parse(IdoQueries.Query.FEATURES, ByteArray(513) { 2 }))

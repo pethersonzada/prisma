@@ -25,7 +25,7 @@ object IdoQueries {
      * Rejeita respostas truncadas, de outro comando ou excessivamente grandes.
      */
     fun parse(expected: Query, packet: ByteArray): Reply? {
-        if (packet.size !in 2..512 ||
+        if (packet.size !in 3..512 ||
             (packet[0].toInt() and 0xFF) != 0x02 ||
             (packet[1].toInt() and 0xFF) != expected.code) return null
         // A resposta de identificação exige o pacote completo; não aceitar
