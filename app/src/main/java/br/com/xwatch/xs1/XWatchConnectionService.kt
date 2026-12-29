@@ -16,6 +16,7 @@ object BleSessionOwner {
     private var instance: BleSession? = null
     private var clients = 0
     private var service = false
+    private var visible = 0
     private val release = Runnable {
         if (clients == 0 && !service) {
             instance?.close()
@@ -27,8 +28,9 @@ object BleSessionOwner {
     fun attach(context: Context): BleSession {
         handler.removeCallbacks(release)
         clients++
-        return obtain(context).also { it.setActive(true) }
+        return obtain(context)
     }
+    fun visible(value:Boolean){visible=(visible+if(value)1 else -1).coerceAtLeast(0);instance?.setActive(service || visible>0)}
     fun detach() {
         clients = (clients-1).coerceAtLeast(0)
         if (clients == 0 && !service) {
@@ -44,10 +46,16 @@ object BleSessionOwner {
     fun serviceStopped() {
         service = false
         instance?.setBackground(false)
-        instance?.setActive(clients > 0)
+        instance?.setActive(visible > 0)
         if (clients == 0) handler.post(release)
     }
     fun isRunning() = service
+    fun deliverNotification(app:String,title:String,text:String){
+        handler.post{
+            val active=instance ?: return@post
+            if(service || visible>0)active.notification(active.state.value.epoch,IdoNotifications.nativeType(app),title,text,false)
+        }
+    }
 }
 
 class XWatchConnectionService : Service() {

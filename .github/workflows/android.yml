@@ -22,7 +22,7 @@ jobs:
         with:
           gradle-version: '8.9'
       - name: Executar testes unitários e compilar APK
-        run: gradle --no-daemon :app:testDebugUnitTest :app:lintDebug :app:assembleDebug :app:testReleaseUnitTest :app:lintRelease
+        run: gradle --no-daemon :app:testDebugUnitTest :app:lintDebug :app:assembleDebug :app:testReleaseUnitTest :app:lintRelease :app:assembleRelease
       - name: Exibir erros do lint
         if: failure()
         run: |

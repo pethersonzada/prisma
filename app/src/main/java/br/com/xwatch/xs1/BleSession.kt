@@ -87,6 +87,12 @@ class BleSession(context: Context) {
     private var healthChunks: List<ByteArray> = emptyList()
     private var healthWritten = 0
     private var healthTotal: Long? = null
+    private var healthPipeline: HealthV3Pipeline? = null
+    private var healthReply: ByteArray? = null
+    private var autoLiveAfterTime = false
+    private var notificationExchange:IdoNotifications.Exchange?=null
+    private var lastNotificationAt=0L
+    private var testAckAddress:String?=null
     private val timeouts = BleTimeouts({ task, delay -> handler.postDelayed(task, delay) }, { handler.removeCallbacks(it) })
     private val found = linkedMapOf<String, BluetoothDevice>()
     private val foundNames = mutableMapOf<String, String>()
@@ -140,7 +146,7 @@ class BleSession(context: Context) {
     private var entryCommand: IdoEntryProtocol.Command? = null
     private var entryExchange: IdoEntryExchange? = null
     private var entrySession = IdoEntrySession()
-    private fun idoOperationLabel() = if (healthProbe != null) "Consulta de tamanhos v3" else if (controlPacket != null) "Controle do dispositivo" else settingRequest?.kind?.label ?: entryCommand?.label ?: idoSelectedQuery.label
+    private fun idoOperationLabel() = if(notificationExchange!=null) "Notificação ID115" else if (healthProbe != null) "Consulta de tamanhos v3" else if (controlPacket != null) "Controle do dispositivo" else settingRequest?.kind?.label ?: entryCommand?.label ?: idoSelectedQuery.label
     private fun entryLog(message: String) {
         android.util.Log.i("XWatchIdoEntry", message)
         log(message)
@@ -186,7 +192,7 @@ class BleSession(context: Context) {
         if (entryCommand != null || settingRequest != null) entryLog(message) else log(message)
         val wasSetting = settingRequest != null
         val wasHealth = healthProbe != null
-        val wasControl = controlPacket != null
+        val wasControl = controlPacket != null || notificationExchange != null
         abortTimedOutSession()
         if(wasHealth) healthMessage = "Tempo limite; nenhum offset foi alterado."
         if(wasControl) controlMessage = "Tempo limite; efeito não confirmado."
@@ -213,15 +219,18 @@ class BleSession(context: Context) {
         idoPendingNotify = null
         idoExchange = null
         entryExchange = null
-        val wasEntry = entryCommand != null || settingRequest != null || healthProbe != null || controlPacket != null
+        val wasEntry = entryCommand != null || settingRequest != null || healthProbe != null || controlPacket != null || notificationExchange != null
         if (healthProbe != null) healthMessage = message
-        if (controlPacket != null) controlMessage = message
+        if (controlPacket != null || notificationExchange!=null) controlMessage = message
+        notificationExchange=null
         controlPacket = null
         healthProbe = null
         healthSequence = null
         healthChunks = emptyList()
         healthWritten = 0
         healthTotal = null
+        healthPipeline = null
+        healthReply = null
         settingRequest?.let { request ->
             settingsMessage = message
             currentAddress?.let { address -> localData { recordSetting(address, request, message) } }
@@ -298,6 +307,7 @@ class BleSession(context: Context) {
             finishIdo("Canal de envio IDO indisponível."); return
         }
         idoPhase = 2
+        notificationExchange?.let { sendNotificationChunk(connection,it); return }
         if (healthProbe != null) {
             if (IdoDeviceInfo.BULK_NOTIFY !in idoSubscribed) {
                 finishIdo("Canal de resposta bulk indisponível; consulta v3 não enviada.")
@@ -359,7 +369,7 @@ class BleSession(context: Context) {
         startIdo(connection)
     }
 
-    private fun startHealthProbe(connection: BluetoothGatt) {
+    private fun startHealthProbe(connection: BluetoothGatt, full: Boolean = false) {
         if (gatt !== connection || !idoChannels || !idoBulkChannel || idoActive ||
             connectionState.state != BleConnectionState.State.READY) return
         val address = currentAddress ?: return
@@ -371,14 +381,18 @@ class BleSession(context: Context) {
         val sequence = ++settingSequence and 65535
         healthSequence = sequence
         healthProbe = IdoHealthV3.Receiver()
-        healthChunks = IdoHealthV3.chunks(IdoHealthV3.sizes(sequence,offsets))
+        healthReply = null
+        healthPipeline = if(full) HealthV3Pipeline({ ++settingSequence and 65535 }) { type,samples ->
+            check(localData { commitBlock(address,type,samples,0,null); true } == true) { "Persistência falhou" }
+        } else null
+        healthChunks = IdoHealthV3.chunks(healthPipeline?.first() ?: IdoHealthV3.sizes(sequence,offsets))
         healthWritten = 0
         healthTotal = null
-        healthMessage = "Consultando tamanho; nenhum registro ou offset será alterado."
+        healthMessage = if(full) "Sincronização experimental FC/SpO₂/estresse; offsets ficam em zero." else "Consultando tamanho; nenhum registro ou offset será alterado."
         startIdo(connection)
     }
 
-    private fun sendExtraChunk(connection: BluetoothGatt, packet: ByteArray) {
+    private fun sendExtraChunk(connection: BluetoothGatt, packet: ByteArray, privateText:Boolean=false) {
         val target = connection.getService(UUID.fromString(IdoDeviceInfo.SERVICE))
             ?.getCharacteristic(UUID.fromString(IdoDeviceInfo.WRITE))
         if (target == null) { finishIdo("Canal de envio indisponível."); return }
@@ -393,7 +407,7 @@ class BleSession(context: Context) {
                 connection.writeCharacteristic(target)
             }
             if (!started) { finishIdo("Escrita não iniciada."); abortTimedOutSession() }
-            else entryLog("Controle TX 0AF6: ${IdoQueries.hex(packet)}")
+            else entryLog(if(privateText)"Notificação TX 0AF6: chunk ${packet[3].toInt() and 255}, conteúdo privado omitido." else "Controle TX 0AF6: ${IdoQueries.hex(packet)}")
         } catch (_: SecurityException) {
             finishIdo("Permissão Bluetooth revogada.")
             abortTimedOutSession()
@@ -401,9 +415,33 @@ class BleSession(context: Context) {
     }
 
     private fun finishHealthIfReady() {
-        val total = healthTotal ?: return
         if (healthWritten != healthChunks.size) return
-        finishIdo("Tamanho v3 informado: $total bytes. Dados não baixados; nenhum offset alterado.")
+        val pipeline=healthPipeline
+        if(pipeline==null){
+            val total=healthTotal ?: return
+            finishIdo("Tamanho v3 informado: $total bytes. Dados não baixados; nenhum offset alterado.")
+            return
+        }
+        val frame=healthReply ?: return
+        val connection=gatt ?: return
+        try {
+            when(val next=pipeline.receive(frame)){
+                is HealthV3Pipeline.Next.Done -> finishIdo("Histórico v3: ${next.count} amostras processadas. Offsets mantidos em zero.")
+                is HealthV3Pipeline.Next.Send -> {
+                    healthReply=null
+                    healthProbe=IdoHealthV3.Receiver()
+                    healthChunks=IdoHealthV3.chunks(next.frame)
+                    healthWritten=0
+                    handler.removeCallbacks(idoTimeout)
+                    handler.postDelayed(idoTimeout,15_000)
+                    handler.postDelayed({if(idoActive && gatt===connection && healthPipeline===pipeline)sendExtraChunk(connection,healthChunks.first())},25)
+                }
+            }
+        } catch(error:Exception) {
+            if(companionPrefs.getBoolean("raw_health_diagnostic",false))android.util.Log.w("XWatchHealthRaw",IdoQueries.hex(frame.take(512).toByteArray()))
+            finishIdo("Sincronização interrompida: layout, sequência, STOP ou persistência incompatível. Offsets não alterados.")
+            abortTimedOutSession()
+        }
     }
 
     private fun sendSettingChunk(connection: BluetoothGatt) {
@@ -440,9 +478,12 @@ class BleSession(context: Context) {
             characteristic.service.uuid.toString() != IdoDeviceInfo.SERVICE ||
             characteristic.uuid.toString() != IdoDeviceInfo.WRITE) return
         if (status != BluetoothGatt.GATT_SUCCESS) {
-            val wasSetting = settingRequest != null || controlPacket != null || healthProbe != null
+            val wasSetting = settingRequest != null || controlPacket != null || healthProbe != null || notificationExchange!=null
             finishIdo("Falha na escrita IDO: $status")
             if (wasSetting) abortTimedOutSession()
+        } else if (notificationExchange != null) {
+            val exchange=notificationExchange ?: return
+            if(exchange.acknowledge())nextNotificationChunk(connection,exchange)
         } else if (controlPacket != null) {
             finishIdo("Escrita ATT confirmada. Confira o efeito no relógio; sem ACK de aplicação conhecido.")
         } else if (healthProbe != null) {
@@ -478,6 +519,13 @@ class BleSession(context: Context) {
             characteristic.service.uuid.toString() != IdoDeviceInfo.SERVICE) return
         val channel = characteristic.uuid.toString()
         if (channel !in idoSubscribed) return
+        notificationExchange?.let { exchange ->
+            if(channel==IdoDeviceInfo.NOTIFY && value.size>=4 && value[0]==5.toByte() && value[1]==3.toByte()){
+                entryLog(if(exchange.test)"Notificação RX 0AF7: ${IdoQueries.hex(value.take(32).toByteArray())}" else "Notificação RX 0AF7: índice ${value[3].toInt() and 255}; conteúdo omitido.")
+                if(exchange.response(value))nextNotificationChunk(connection,exchange)
+            }
+            return
+        }
         if (controlPacket != null) {
             entryLog("Controle RX ${channel.substring(4,8)}: ${value.size} bytes; resposta não homologada.")
             return
@@ -486,6 +534,13 @@ class BleSession(context: Context) {
             if (channel != IdoDeviceInfo.BULK_NOTIFY || value.isEmpty() || value[0] != 0x33.toByte()) return
             try {
                 val complete = receiver.feed(value) ?: return
+                if (healthPipeline != null) {
+                    if(healthReply != null) return
+                    healthReply=complete
+                    entryLog("Saúde RX 0AF2: frame v3 CRC válido, ${complete.size} bytes.")
+                    finishHealthIfReady()
+                    return
+                }
                 val seq = healthSequence ?: return
                 val header = IdoHealthV3.validate(complete)
                 if (header != IdoHealthV3.Header(5,seq)) {
@@ -495,7 +550,8 @@ class BleSession(context: Context) {
                 healthTotal = IdoHealthV3.total(complete,seq)
                 entryLog("Saúde RX 0AF2: tamanho e CRC válidos; ${complete.size} bytes.")
                 finishHealthIfReady()
-            } catch (_: IllegalArgumentException) {
+            } catch (_: Exception) {
+                if(companionPrefs.getBoolean("raw_health_diagnostic",false)) android.util.Log.w("XWatchHealthRaw",IdoQueries.hex(value.take(512).toByteArray()))
                 finishIdo("Resposta v3 incompatível ou incompleta; nenhum offset alterado.")
                 abortTimedOutSession()
             }
@@ -553,6 +609,13 @@ class BleSession(context: Context) {
             }
         } else "Resposta IDO não homologada (status=${reply.status}); não considerada sucesso. Reconecte se precisar repetir."
         finishIdo(message, receivedEntryReply = true)
+        if(reply.command==IdoEntryProtocol.Command.SET_TIME && autoLiveAfterTime){
+            autoLiveAfterTime=false
+            val connection=gatt
+            if(reply.matchesObservedAck && connection!=null)handler.post {
+                if(gatt===connection && connectionState.state==BleConnectionState.State.READY){idoSelectedQuery=IdoQueries.Query.LIVE_DATA;startIdo(connection)}
+            }
+        }
         if (reply.command == IdoEntryProtocol.Command.UNBIND && reply.matchesObservedAck) {
             currentAddress?.let { address -> localData { forgetPair(address) } }
             confirmedAddress = null
@@ -562,9 +625,9 @@ class BleSession(context: Context) {
         }
     }
 
-    private fun startEntry(connection: BluetoothGatt, command: IdoEntryProtocol.Command) {
+    private fun startEntry(connection: BluetoothGatt, command: IdoEntryProtocol.Command, rememberedTime:Boolean=false) {
         if (idoActive || gatt !== connection || !idoChannels || connectionState.state != BleConnectionState.State.READY ||
-            !entrySession.start(command)) return
+            !(if(rememberedTime && command==IdoEntryProtocol.Command.SET_TIME && currentAddress!=null && currentAddress==confirmedAddress)entrySession.startRememberedTime() else entrySession.start(command))) return
         if (command == IdoEntryProtocol.Command.UNBIND) {
             autoReconnect.cancel(); cancelRetry()
             // Never automatically reconnect to a device after a requested unbind, even if ACK is lost.
@@ -617,6 +680,11 @@ class BleSession(context: Context) {
         healthChunks = emptyList()
         healthWritten = 0
         healthTotal = null
+        healthPipeline = null
+        healthReply = null
+        autoLiveAfterTime = false
+        notificationExchange=null
+        testAckAddress=null
         settingsMessage = "Nenhuma configuração confirmada nesta sessão. Para repetir um controle, reconecte o relógio."
         connectedName = null
         lastUpdate = 0
@@ -890,12 +958,13 @@ class BleSession(context: Context) {
                         notifyCharacteristic(connection, IdoDeviceInfo.BULK_NOTIFY) != null
                     updateWatchSummary()
                     if (idoChannels) autoReconnect.ready()
-                    if (idoChannels && currentAddress != null && currentAddress == confirmedAddress &&
-                        companionPrefs.getBoolean("sync_on_connect",false)) {
+                    if (idoChannels && currentAddress != null && currentAddress == confirmedAddress) {
+                        val time=companionPrefs.getBoolean("time_on_connect",false)
+                        val live=companionPrefs.getBoolean("sync_on_connect",false)
                         handler.post {
                             if (gatt === connection && connectionState.state == BleConnectionState.State.READY && !idoActive) {
-                                idoSelectedQuery = IdoQueries.Query.LIVE_DATA
-                                startIdo(connection)
+                                if(time){autoLiveAfterTime=live;startEntry(connection,IdoEntryProtocol.Command.SET_TIME,true)}
+                                else if(live){idoSelectedQuery=IdoQueries.Query.LIVE_DATA;startIdo(connection)}
                             }
                         }
                     }
@@ -1127,6 +1196,37 @@ class BleSession(context: Context) {
     fun setting(expected: Long, request: IdoSettingsProtocol.Request) = withReady(expected) { startSetting(it,request) }
     fun control(expected: Long, packet: ByteArray) = withReady(expected) { startControl(packet) }
     fun probe(expected: Long) = withReady(expected) { startHealthProbe(it) }
+    fun syncHealth(expected:Long) = withReady(expected) { startHealthProbe(it,true) }
+    fun notification(expected:Long,type:Int,title:String,text:String,test:Boolean):Boolean {
+        val connection=gatt ?: return false
+        val now=android.os.SystemClock.elapsedRealtime()
+        if(epoch!=expected || !active || !idoChannels || idoActive || connectionState.state!=BleConnectionState.State.READY ||
+            (!test && (!companionPrefs.getBoolean("notification_opt_in",false) || !companionPrefs.getBoolean("notification_verified",false) || currentAddress!=confirmedAddress || currentAddress!=companionPrefs.getString("notification_verified_address",null))) ||
+            (lastNotificationAt!=0L && now-lastNotificationAt<2000))return false
+        lastNotificationAt=now
+        notificationExchange=IdoNotifications.Exchange(IdoNotifications.message(type,title,text),test)
+        controlMessage="Notificação experimental em andamento."
+        startIdo(connection)
+        return true
+    }
+    fun confirmNotificationTest():Boolean {
+        val address=currentAddress ?: return false
+        if(address!=confirmedAddress || address!=testAckAddress || connectionState.state!=BleConnectionState.State.READY)return false
+        companionPrefs.edit().putBoolean("notification_verified",true).putString("notification_verified_address",address).apply()
+        return true
+    }
+    private fun sendNotificationChunk(connection:BluetoothGatt,exchange:IdoNotifications.Exchange){
+        val packet=exchange.packet ?: return
+        sendExtraChunk(connection,packet,!exchange.test)
+    }
+    private fun nextNotificationChunk(connection:BluetoothGatt,exchange:IdoNotifications.Exchange){
+        if(exchange.done){
+            if(exchange.test)testAckAddress=currentAddress
+            finishIdo("Notificação: ACK por chunk observado. Confira o efeito no relógio.")
+        }else{
+            handler.postDelayed({if(idoActive && gatt===connection && notificationExchange===exchange)sendNotificationChunk(connection,exchange)},25)
+        }
+    }
     fun remember(expected: Long) = withReady(expected) {
         if (!idoChannels) return@withReady
         val address = currentAddress ?: return@withReady

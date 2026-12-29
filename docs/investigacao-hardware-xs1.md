@@ -34,3 +34,15 @@ Fonte consultada: fork d3nd3/gadgetbridge-veryfit, revisão d331cfd, TooburSuppo
 5. Teste Encontrar relógio e Parar localização. Teste alarme do primeiro slot somente se aceitar substituí-lo. Confira efeito físico.
 6. Notificações ainda bloqueadas; não há listener ativo.
 7. Escolha uma foto, proporção e cor no editor. A prévia é simulada; não representa resolução comprovada. Capture uma troca no VeryFit conforme roteiro, sem OTA.
+
+## Rodada de produto: sessão e sincronização
+
+- `BleSession` concentra GATT, timeouts e operações, com StateFlow imutável para a interface. `XWatchConnectionService` mantém a mesma instância com notificação persistente quando autorizado. A arquitetura não promete sobreviver a encerramento forçado ou restrições de bateria do fabricante; nenhuma reconexão/FGS é iniciada silenciosamente no boot.
+- `HealthV3Pipeline` executa 05, START e STOP para FC, SpO₂ e pressão/estresse; exige CRC, sequência, layout 7003 e STOP compatível. A referência não confirma a unidade do offset para XS-1; portanto o banco deduplica amostras, mas mantém offsets em zero. Atividade histórica, sono, esporte e natação permanecem bloqueados; a consulta instantânea continua disponível. Falhas encerram a sessão para não misturar callbacks tardios. Capturas reais são necessárias para homologar STOP e unidade incremental.
+- Acesso a notificações é opt-in; o envelope legado 05 03 foi identificado em SendNotificationOperation do ID115 (chunks de 16 bytes, índice 1-based e resposta correlacionada por índice). Há teste manual com texto sintético e encaminhamento só após confirmação física explícita, em sessão ativa e dispositivo lembrado. Filtro por aplicativo/tela/cooldown; nenhum texto privado é armazenado ou incluído no relatório. Não envia número de telefone. O efeito no XS-1 ainda exige homologação.
+- Alarmes locais com dias, estado e nome: envio explícito restrito ao primeiro slot experimental, até verificar a quantidade de slots e ACK no XS-1. Os nomes são locais. Hora automática é opt-in somente para endereço lembrado pelo usuário; não altera evidência de bind.
+- Watchface Studio: editor local com recorte, zoom/pan, proporções, complicações simuladas, contraste, biblioteca e exportação PNG. Nada desse editor é transmitido por BLE. Resolução física ainda desconhecida.
+- Analisador ordena tráfego por volume, mostra média e máximo de chunks, contagem de ACK ATT e somente marcadores textuais permitidos. Marcadores como DFU/OTA/WATCHFACE não provam destino do recurso; strings arbitrárias são ocultadas para proteger dados pessoais.
+- CI compila debug e release sem distribuir, além de testes e lint.
+
+Teste físico: autorize BLE, conecte e lembre o dispositivo já vinculado; ative segundo plano e confirme notificação, minimize e retorne; use desconexão manual e verifique cancelamento das tentativas. Teste hora opcional, FC, pulso e alarme primeiro slot; execute consulta 05 e depois o pipeline experimental, observe erros e mantenha captura HCI local. Compare histórico e séries instantâneas, teste exportações e filtro local de notificações, salve/duplique/exporte um mostrador. Siga o roteiro de captura oficial sem OTA.

@@ -6,16 +6,23 @@ import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
 
 /** Private on-device database. No export of addresses or health records by default. */
-class CompanionStore(context: Context) : SQLiteOpenHelper(context.applicationContext, "companion.db", null, 1) {
+class CompanionStore(context: Context) : SQLiteOpenHelper(context.applicationContext, "companion.db", null, 2) {
     data class Snapshot(val capturedAt: Long, val steps: Long, val meters: Long, val heartRate: Int?)
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL("CREATE TABLE paired (address TEXT PRIMARY KEY, confirmed_at INTEGER NOT NULL)")
         db.execSQL("CREATE TABLE settings (address TEXT NOT NULL, kind TEXT NOT NULL, enabled INTEGER NOT NULL, interval_sec INTEGER NOT NULL, result TEXT NOT NULL, updated_at INTEGER NOT NULL, PRIMARY KEY(address,kind))")
         db.execSQL("CREATE TABLE snapshots (address TEXT NOT NULL, captured_at INTEGER NOT NULL, steps INTEGER NOT NULL, meters INTEGER NOT NULL, hr INTEGER, PRIMARY KEY(address,captured_at))")
         db.execSQL("CREATE TABLE sync_offsets (address TEXT NOT NULL, type INTEGER NOT NULL, offset_bytes INTEGER NOT NULL CHECK(offset_bytes >= 0), PRIMARY KEY(address,type))")
+        addProductTables(db)
+    }
+    private fun addProductTables(db: SQLiteDatabase) {
+        db.execSQL("CREATE TABLE IF NOT EXISTS alarms (slot INTEGER PRIMARY KEY, label TEXT NOT NULL, hour INTEGER NOT NULL, minute INTEGER NOT NULL, days INTEGER NOT NULL, enabled INTEGER NOT NULL)")
+        db.execSQL("CREATE TABLE IF NOT EXISTS faces (id TEXT PRIMARY KEY, name TEXT NOT NULL, favorite INTEGER NOT NULL, ratio INTEGER NOT NULL, position INTEGER NOT NULL, heavy INTEGER NOT NULL, color INTEGER NOT NULL, scrim INTEGER NOT NULL, complications INTEGER NOT NULL, zoom REAL NOT NULL, pan_x REAL NOT NULL, pan_y REAL NOT NULL, image INTEGER NOT NULL)")
+        db.execSQL("CREATE TABLE IF NOT EXISTS notification_apps (package TEXT PRIMARY KEY)")
+        db.execSQL("CREATE TABLE IF NOT EXISTS metrics (address TEXT NOT NULL, type INTEGER NOT NULL, date TEXT NOT NULL, second INTEGER NOT NULL, value INTEGER NOT NULL, PRIMARY KEY(address,type,date,second,value))")
     }
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
-        error("Migration not defined: $oldVersion to $newVersion")
+        if (oldVersion == 1 && newVersion == 2) addProductTables(db) else error("Migration not defined: $oldVersion to $newVersion")
     }
     fun confirmPair(address: String) {
         writableDatabase.insertWithOnConflict("paired", null, ContentValues().apply {
@@ -47,8 +54,8 @@ class CompanionStore(context: Context) : SQLiteOpenHelper(context.applicationCon
             db.setTransactionSuccessful()
         } finally { db.endTransaction() }
     }
-    fun snapshots(address: String): List<Snapshot> =
-        readableDatabase.rawQuery("SELECT captured_at,steps,meters,hr FROM snapshots WHERE address=? ORDER BY captured_at DESC LIMIT 14", arrayOf(address)).use { c ->
+    fun snapshots(address: String, since: Long = 0): List<Snapshot> =
+        readableDatabase.rawQuery("SELECT captured_at,steps,meters,hr FROM snapshots WHERE address=? AND captured_at>=? ORDER BY captured_at DESC LIMIT 1000", arrayOf(address,since.toString())).use { c ->
             buildList { while (c.moveToNext()) add(Snapshot(c.getLong(0), c.getLong(1), c.getLong(2), if (c.isNull(3)) null else c.getInt(3))) }
         }
     fun offsets(address: String): Map<Int, Long> =
@@ -61,7 +68,60 @@ class CompanionStore(context: Context) : SQLiteOpenHelper(context.applicationCon
         try {
             db.delete("snapshots", "address=?", arrayOf(address))
             db.delete("sync_offsets", "address=?", arrayOf(address))
+            db.delete("metrics", "address=?", arrayOf(address))
             db.setTransactionSuccessful()
         } finally { db.endTransaction() }
+    }
+
+    fun alarms(): List<LocalAlarm> = readableDatabase.rawQuery("SELECT slot,label,hour,minute,days,enabled FROM alarms ORDER BY slot",null).use { c ->
+        buildList { while(c.moveToNext()) add(LocalAlarm(c.getInt(0),c.getString(1),c.getInt(2),c.getInt(3),c.getInt(4),c.getInt(5)!=0)) }
+    }
+    fun saveAlarm(alarm:LocalAlarm) {
+        check(writableDatabase.insertWithOnConflict("alarms",null,ContentValues().apply{
+            put("slot",alarm.slot);put("label",alarm.label);put("hour",alarm.hour);put("minute",alarm.minute);put("days",alarm.days);put("enabled",if(alarm.enabled)1 else 0)
+        },SQLiteDatabase.CONFLICT_REPLACE)>=0)
+    }
+    fun deleteAlarm(slot:Int) { writableDatabase.delete("alarms","slot=?",arrayOf(slot.toString())) }
+    fun faces():List<LocalFace> = readableDatabase.rawQuery("SELECT id,name,favorite,ratio,position,heavy,color,scrim,complications,zoom,pan_x,pan_y,image FROM faces ORDER BY favorite DESC,name",null).use { c ->
+        buildList { while(c.moveToNext())add(LocalFace(c.getString(0),c.getString(1),c.getInt(2)!=0,FaceDesign(c.getInt(3),c.getInt(4),c.getInt(5)!=0,c.getInt(6),c.getInt(7),c.getInt(8),c.getFloat(9),c.getFloat(10),c.getFloat(11)),c.getInt(12)!=0)) }
+    }
+    fun saveFace(face:LocalFace) {
+        check(writableDatabase.insertWithOnConflict("faces",null,ContentValues().apply{
+            put("id",face.id);put("name",face.name);put("favorite",if(face.favorite)1 else 0);put("ratio",face.design.ratio);put("position",face.design.position)
+            put("heavy",if(face.design.heavy)1 else 0);put("color",face.design.color);put("scrim",face.design.scrim);put("complications",face.design.complications)
+            put("zoom",face.design.zoom);put("pan_x",face.design.panX);put("pan_y",face.design.panY);put("image",if(face.image)1 else 0)
+        },SQLiteDatabase.CONFLICT_REPLACE)>=0)
+    }
+    fun deleteFace(id:String) { writableDatabase.delete("faces","id=?",arrayOf(id)) }
+    fun allowedApps():Set<String> = readableDatabase.rawQuery("SELECT package FROM notification_apps",null).use { c ->
+        buildSet { while(c.moveToNext())add(c.getString(0)) }
+    }
+    fun allowApp(app:String,allowed:Boolean) {
+        if(allowed) writableDatabase.insertWithOnConflict("notification_apps",null,ContentValues().apply{put("package",app)},SQLiteDatabase.CONFLICT_IGNORE)
+        else writableDatabase.delete("notification_apps","package=?",arrayOf(app))
+    }
+    data class StoredMetric(val type:Int,val date:String,val second:Int,val value:Int)
+    fun metrics(address:String,since:String):List<StoredMetric> = readableDatabase.rawQuery(
+        "SELECT type,date,second,value FROM metrics WHERE address=? AND date>=? ORDER BY date,second LIMIT 20000",arrayOf(address,since)
+    ).use { c -> buildList { while(c.moveToNext())add(StoredMetric(c.getInt(0),c.getString(1),c.getInt(2),c.getInt(3))) } }
+    /** Atomic storage, with offset advancement gated by a separately proven byte-unit contract. */
+    fun commitBlock(address:String,type:IdoHealthV3.Type,samples:List<IdoHealthV3.Metric>,expectedOffset:Long,nextOffset:Long?) {
+        require(samples.isNotEmpty() && expectedOffset>=0 && (nextOffset==null || nextOffset>expectedOffset && nextOffset<=0xFFFFFFFFL))
+        val db=writableDatabase
+        db.beginTransaction()
+        try{
+            val actual=db.rawQuery("SELECT offset_bytes FROM sync_offsets WHERE address=? AND type=?",arrayOf(address,type.id.toString())).use{if(it.moveToFirst())it.getLong(0) else 0L}
+            check(actual==expectedOffset)
+            samples.forEach{item->
+                val inserted=db.insertWithOnConflict("metrics",null,ContentValues().apply{
+                    put("address",address);put("type",type.id);put("date",item.date.toString());put("second",item.secondOfDay);put("value",item.value)
+                },SQLiteDatabase.CONFLICT_IGNORE)
+                if(inserted<0)check(db.rawQuery("SELECT 1 FROM metrics WHERE address=? AND type=? AND date=? AND second=? AND value=?",arrayOf(address,type.id.toString(),item.date.toString(),item.secondOfDay.toString(),item.value.toString())).use{it.moveToFirst()})
+            }
+            if(nextOffset!=null) check(db.insertWithOnConflict("sync_offsets",null,ContentValues().apply{
+                put("address",address);put("type",type.id);put("offset_bytes",nextOffset)
+            },SQLiteDatabase.CONFLICT_REPLACE)>=0)
+            db.setTransactionSuccessful()
+        }finally{db.endTransaction()}
     }
 }

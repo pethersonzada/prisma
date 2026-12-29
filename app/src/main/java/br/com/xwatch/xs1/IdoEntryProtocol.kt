@@ -96,6 +96,14 @@ class IdoEntrySession {
         return true
     }
 
+    /** Opt-in for a previously user-confirmed device; does not mark this session bound. */
+    fun startRememberedTime(): Boolean {
+        val command=IdoEntryProtocol.Command.SET_TIME
+        if(command in attempted || binding in setOf(Binding.UNCERTAIN,Binding.UNBIND_ACK))return false
+        attempted.add(command)
+        return true
+    }
+
     fun transportFailed(command: IdoEntryProtocol.Command) {
         if (command in attempted && command != IdoEntryProtocol.Command.SET_TIME) {
             binding = Binding.UNCERTAIN
