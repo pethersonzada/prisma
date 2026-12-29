@@ -47,6 +47,9 @@ class BleDiagnosticActivity : Activity() {
     private lateinit var output: TextView
     private lateinit var statusText: TextView
     private lateinit var advancedTools: LinearLayout
+    private lateinit var diagnosticsPanel: LinearLayout
+    private lateinit var connectionActions: LinearLayout
+    private lateinit var emptyDevices: TextView
     private lateinit var devices: LinearLayout
     private lateinit var scanButton: Button
     private var scanning = false
@@ -118,7 +121,7 @@ class BleDiagnosticActivity : Activity() {
         val timestamp = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.getDefault()).format(Date())
         if (report.size >= maxReportEntries) report.removeAt(0)
         report.add("$message | $timestamp")
-        output.text = report.joinToString("\n")
+        output.text = report.takeLast(80).joinToString("\n")
         refreshConnectionStatus()
     }
 
@@ -135,6 +138,9 @@ class BleDiagnosticActivity : Activity() {
             connectionState.state == BleConnectionState.State.READY ->
                 "Serviços identificados. Você pode ler os dados básicos."
             else -> "Desconectado. Toque em Buscar relógios para começar."
+        }
+        if (::connectionActions.isInitialized) {
+            connectionActions.visibility = if (connectionState.state == BleConnectionState.State.DISCONNECTED) android.view.View.GONE else android.view.View.VISIBLE
         }
     }
 
@@ -162,19 +168,27 @@ class BleDiagnosticActivity : Activity() {
                     val name = advertisedName ?: "Sem nome"
                     foundNames[address] = name
                     log("Encontrado: " + name + " | " + address + " | RSSI " + result.rssi)
+                    emptyDevices.visibility = android.view.View.GONE
                     val button = Button(this@BleDiagnosticActivity).apply {
-                        text = "Inspecionar " + name + " (" + address + ") • RSSI " + result.rssi
+                        text = name + "  •  " + result.rssi + " dBm\nToque para conectar"
                         setOnClickListener { inspect(address) }
                         textSize = 14f
                         isAllCaps = false
+                        minHeight = dp(64)
+                        setTextColor(Color.rgb(19, 43, 60))
+                        background = GradientDrawable().apply {
+                            setColor(Color.WHITE)
+                            cornerRadius = dp(12).toFloat()
+                            setStroke(dp(1), Color.rgb(211, 223, 229))
+                        }
                     }
                     foundButtons[address] = button
-                    devices.addView(button)
+                    devices.addView(button, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(8) })
                 } else if (advertisedName != null && advertisedName != foundNames[address]) {
                     foundNames[address] = advertisedName
                     log("Encontrado: " + advertisedName + " | " + address + " | RSSI " + result.rssi)
                 }
-                foundButtons[address]?.text = "Inspecionar " + foundNames[address] + " (" + address + ") • RSSI " + result.rssi
+                foundButtons[address]?.text = foundNames[address] + "  •  " + result.rssi + " dBm\nToque para conectar"
             }
         }
         override fun onScanFailed(errorCode: Int) {
@@ -309,7 +323,7 @@ class BleDiagnosticActivity : Activity() {
         super.onCreate(savedInstanceState)
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(20), dp(28), dp(20), dp(28))
+            setPadding(dp(18), dp(16), dp(18), dp(24))
             setBackgroundColor(Color.rgb(247, 249, 252))
         }
         fun addSpace(height: Int) { root.addView(TextView(this).apply { minHeight = dp(height) }) }
@@ -322,16 +336,19 @@ class BleDiagnosticActivity : Activity() {
                 cornerRadius = dp(14).toFloat()
                 setStroke(dp(1), Color.rgb(211, 223, 229))
             }
-            button.minHeight = dp(52)
+            button.minHeight = dp(46)
+            button.setPadding(dp(12), dp(8), dp(12), dp(8))
         }
         root.addView(TextView(this).apply {
-            text = "Conectar ao relógio"
-            textSize = 23f
+            text = "XWatch XS-1"
+            textSize = 25f
             setTextColor(Color.rgb(19, 43, 60))
             setTypeface(null, Typeface.BOLD)
         })
         root.addView(TextView(this).apply {
-            text = "1. Busque o relógio. 2. Selecione o dispositivo. 3. Leia as informações básicas. O aplicativo não modifica o relógio."
+            text = "Diagnóstico Bluetooth  •  " + BuildConfig.VERSION_NAME
+            textSize = 13f
+            setTextColor(Color.GRAY)
         })
         addSpace(14)
         statusText = TextView(this).apply {
@@ -345,24 +362,60 @@ class BleDiagnosticActivity : Activity() {
             }
         }
         root.addView(statusText)
-        addSpace(16)
+        addSpace(12)
         scanButton = Button(this).apply {
-            text = "1. Buscar relógios próximos"
+            text = "Buscar dispositivos"
             setOnClickListener { startScan() }
         }
         styleButton(scanButton, true)
         root.addView(scanButton)
-        addSpace(10)
-        root.addView(Button(this).apply { text = "Parar busca"; setOnClickListener { stopScan() }; styleButton(this) })
-        addSpace(10)
-        root.addView(Button(this).apply {
-            text = "Desconectar relógio"
-            styleButton(this)
+        addSpace(8)
+        val scanControls = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        val stopButton = Button(this).apply {
+            text = "Parar busca"
+            setOnClickListener { stopScan() }
+        }
+        styleButton(stopButton)
+        scanControls.addView(stopButton, LinearLayout.LayoutParams(0, dp(48), 1f))
+        val disconnectButton = Button(this).apply {
+            text = "Desconectar"
             setOnClickListener { disconnectCurrent() }
+        }
+        styleButton(disconnectButton)
+        scanControls.addView(disconnectButton, LinearLayout.LayoutParams(0, dp(48), 1f).apply { marginStart = dp(8) })
+        root.addView(scanControls)
+        addSpace(12)
+        root.addView(TextView(this).apply {
+            text = "DISPOSITIVOS ENCONTRADOS"
+            textSize = 12f
+            setTypeface(null, Typeface.BOLD)
+            setTextColor(Color.rgb(70, 94, 105))
         })
-        addSpace(10)
+        addSpace(8)
+        emptyDevices = TextView(this).apply {
+            text = "Inicie uma busca para encontrar o XS-1."
+            textSize = 14f
+            setTextColor(Color.GRAY)
+            setPadding(dp(4), dp(10), dp(4), dp(12))
+        }
+        root.addView(emptyDevices)
+        devices = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        root.addView(devices)
+        addSpace(14)
+        connectionActions = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            visibility = android.view.View.GONE
+        }
+        root.addView(connectionActions)
+        connectionActions.addView(TextView(this).apply {
+            text = "SESSÃO CONECTADA"
+            textSize = 12f
+            setTypeface(null, Typeface.BOLD)
+            setTextColor(Color.rgb(70, 94, 105))
+        })
+        connectionActions.addView(TextView(this).apply { minHeight = dp(8) })
         reconnectButton = Button(this).apply {
-            text = "Reconectar ao último relógio"
+            text = "Reconectar"
             isEnabled = false
             setOnClickListener {
                 val address = reconnectPolicy.address() ?: return@setOnClickListener
@@ -374,9 +427,9 @@ class BleDiagnosticActivity : Activity() {
             styleButton(this)
         }
         root.addView(reconnectButton)
-        addSpace(10)
+        addSpace(8)
         readButton = Button(this).apply {
-            text = "3. Ler nome, aparência e bateria"
+            text = "Ler dados básicos"
             isEnabled = false
             setOnClickListener {
                 val connection = gatt ?: return@setOnClickListener
@@ -390,23 +443,46 @@ class BleDiagnosticActivity : Activity() {
             }
             styleButton(this)
         }
-        root.addView(readButton)
-        addSpace(10)
-        addSpace(12)
+        connectionActions.addView(readButton)
+        addSpace(18)
+        root.addView(TextView(this).apply {
+            text = "DIAGNÓSTICO"
+            textSize = 12f
+            setTypeface(null, Typeface.BOLD)
+            setTextColor(Color.rgb(70, 94, 105))
+        })
+        addSpace(8)
+        diagnosticsPanel = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            visibility = android.view.View.GONE
+        }
         advancedTools = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             visibility = android.view.View.GONE
         }
-        root.addView(Button(this).apply {
-            text = "Mostrar histórico e ferramentas avançadas"
-            styleButton(this)
+        val diagnosticsToggle = Button(this).apply {
+            text = "Ver eventos técnicos"
+            setOnClickListener {
+                diagnosticsPanel.visibility = if (diagnosticsPanel.visibility == android.view.View.GONE)
+                    android.view.View.VISIBLE else android.view.View.GONE
+                text = if (diagnosticsPanel.visibility == android.view.View.VISIBLE)
+                    "Ocultar eventos técnicos" else "Ver eventos técnicos"
+            }
+        }
+        styleButton(diagnosticsToggle)
+        root.addView(diagnosticsToggle)
+        root.addView(diagnosticsPanel)
+        val toolsToggle = Button(this).apply {
+            text = "Histórico e ferramentas"
             setOnClickListener {
                 advancedTools.visibility = if (advancedTools.visibility == android.view.View.GONE)
                     android.view.View.VISIBLE else android.view.View.GONE
                 text = if (advancedTools.visibility == android.view.View.VISIBLE)
-                    "Ocultar ferramentas avançadas" else "Mostrar histórico e ferramentas avançadas"
+                    "Ocultar ferramentas" else "Histórico e ferramentas"
             }
-        })
+        }
+        styleButton(toolsToggle)
+        root.addView(toolsToggle)
         root.addView(advancedTools)
         advancedTools.addView(Button(this).apply {
             text = "Compartilhar relatório"
@@ -470,14 +546,6 @@ class BleDiagnosticActivity : Activity() {
                     }.setNegativeButton("Cancelar", null).show()
             }
         })
-        addSpace(16)
-        root.addView(TextView(this).apply { text = "2. Selecione seu relógio"; textSize = 18f; setTextColor(Color.rgb(19, 43, 60)); setTypeface(null, Typeface.BOLD) })
-        addSpace(8)
-        devices = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        root.addView(devices)
-        addSpace(18)
-        root.addView(TextView(this).apply { text = "Detalhes técnicos da conexão"; textSize = 18f; setTextColor(Color.rgb(19, 43, 60)); setTypeface(null, Typeface.BOLD) })
-        addSpace(8)
         output = TextView(this).apply {
             text = "Os eventos da conexão aparecerão aqui."
             textSize = 13f
@@ -486,7 +554,7 @@ class BleDiagnosticActivity : Activity() {
             setBackgroundColor(Color.WHITE)
             setTextIsSelectable(true)
         }
-        root.addView(output)
+        diagnosticsPanel.addView(output)
         setContentView(ScrollView(this).apply { addView(root); applySystemBarInsets() })
         ContextCompat.registerReceiver(this, bluetoothStateReceiver,
             IntentFilter(BluetoothAdapter.ACTION_STATE_CHANGED), ContextCompat.RECEIVER_EXPORTED)
@@ -592,6 +660,7 @@ class BleDiagnosticActivity : Activity() {
         foundNames.clear()
         foundButtons.clear()
         devices.removeAllViews()
+        emptyDevices.visibility = android.view.View.VISIBLE
         try {
             val scanner = adapter?.bluetoothLeScanner ?: run { log("BLE indisponível."); return }
             val callback = createScanCallback(scanGeneration)
