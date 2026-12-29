@@ -42,6 +42,60 @@ import java.text.SimpleDateFormat
 
 class BleDiagnosticActivity : Activity() {
     private val handler = Handler(Looper.getMainLooper())
+    private val store by lazy { CompanionStore(applicationContext) }
+    private var storeOpened = false
+    private var confirmedAddress: String? = null
+    private var currentAddress: String? = null
+    private var historyView: TextView? = null
+    private val autoReconnect = AutoReconnect()
+    private var foreground = false
+    private var retryTask: Runnable? = null
+    private val companionPrefs by lazy { getSharedPreferences("companion", MODE_PRIVATE) }
+    private fun <T> localData(block: CompanionStore.() -> T): T? = try {
+        storeOpened = true
+        store.block()
+    } catch (_: Exception) {
+        log("Banco local indisponível; dados desta operação não persistidos.")
+        null
+    }
+    private fun renderHistory() {
+        val address = currentAddress ?: confirmedAddress
+        val history = address?.let { localData { snapshots(it) } }.orEmpty()
+        historyView?.text = if (history.isEmpty()) "Nenhuma consulta instantânea salva."
+        else history.joinToString("\n") { row ->
+            val whenText = SimpleDateFormat("dd/MM HH:mm", Locale.getDefault()).format(Date(row.capturedAt))
+            "$whenText  •  ${row.steps} passos  •  ${row.meters} m  •  ${row.heartRate?.let { "$it bpm" } ?: "FC —"}"
+        }
+    }
+    private fun cancelRetry() {
+        retryTask?.let(handler::removeCallbacks)
+        retryTask = null
+    }
+    private fun scheduleReconnect() {
+        cancelRetry()
+        val address = confirmedAddress ?: return
+        if (!foreground || !companionPrefs.getBoolean("auto_reconnect",false) || scanning ||
+            connectionState.state != BleConnectionState.State.DISCONNECTED || !bluetoothAvailable()) return
+        val delay = autoReconnect.nextDelay() ?: return
+        val task = Runnable {
+            retryTask = null
+            if (foreground && !scanning && bluetoothAvailable() &&
+                connectionState.state == BleConnectionState.State.DISCONNECTED && confirmedAddress == address) {
+                inspect(address, automatic = true)
+            }
+        }
+        retryTask = task
+        handler.postDelayed(task, delay)
+        log("Reconexão programada em ${delay/1000}s.")
+    }
+    private var controlPacket: ByteArray? = null
+    private var controlResult: TextView? = null
+    private var healthProbe: IdoHealthV3.Receiver? = null
+    private var healthSequence: Int? = null
+    private var healthChunks: List<ByteArray> = emptyList()
+    private var healthWritten = 0
+    private var healthTotal: Long? = null
+    private var healthProbeStatus: TextView? = null
     private val timeouts = BleTimeouts({ task, delay -> handler.postDelayed(task, delay) }, { handler.removeCallbacks(it) })
     private val found = linkedMapOf<String, BluetoothDevice>()
     private val foundNames = mutableMapOf<String, String>()
@@ -124,7 +178,7 @@ class BleDiagnosticActivity : Activity() {
     private var unbindButton: Button? = null
     private var confirmScreenButton: Button? = null
     private var setTimeButton: Button? = null
-    private fun idoOperationLabel() = settingRequest?.kind?.label ?: entryCommand?.label ?: idoSelectedQuery.label
+    private fun idoOperationLabel() = if (healthProbe != null) "Consulta de tamanhos v3" else if (controlPacket != null) "Controle do dispositivo" else settingRequest?.kind?.label ?: entryCommand?.label ?: idoSelectedQuery.label
     private fun entryLog(message: String) {
         android.util.Log.i("XWatchIdoEntry", message)
         log(message)
@@ -172,7 +226,11 @@ class BleDiagnosticActivity : Activity() {
         val message = "Tempo limite IDO ${idoOperationLabel()}: aguardando $phase. Reconecte para evitar callbacks tardios."
         if (entryCommand != null || settingRequest != null) entryLog(message) else log(message)
         val wasSetting = settingRequest != null
+        val wasHealth = healthProbe != null
+        val wasControl = controlPacket != null
         abortTimedOutSession()
+        if(wasHealth) healthProbeStatus?.text = "Tempo limite; nenhum offset foi alterado."
+        if(wasControl) controlResult?.text = "Tempo limite; efeito não confirmado."
         if (wasSetting) settingsResult?.text = message
     }
 
@@ -195,8 +253,19 @@ class BleDiagnosticActivity : Activity() {
         idoPendingNotify = null
         idoExchange = null
         entryExchange = null
-        val wasEntry = entryCommand != null || settingRequest != null
-        if (settingRequest != null) settingsResult?.text = message
+        val wasEntry = entryCommand != null || settingRequest != null || healthProbe != null || controlPacket != null
+        if (healthProbe != null) healthProbeStatus?.text = message
+        if (controlPacket != null) controlResult?.text = message
+        controlPacket = null
+        healthProbe = null
+        healthSequence = null
+        healthChunks = emptyList()
+        healthWritten = 0
+        healthTotal = null
+        settingRequest?.let { request ->
+            settingsResult?.text = message
+            currentAddress?.let { address -> localData { recordSetting(address, request, message) } }
+        }
         settingRequest = null
         settingExchange = null
         if (!receivedEntryReply) entryCommand?.let(entrySession::transportFailed)
@@ -269,6 +338,15 @@ class BleDiagnosticActivity : Activity() {
             finishIdo("Canal de envio IDO indisponível."); return
         }
         idoPhase = 2
+        if (healthProbe != null) {
+            if (IdoDeviceInfo.BULK_NOTIFY !in idoSubscribed) {
+                finishIdo("Canal de resposta bulk indisponível; consulta v3 não enviada.")
+                return
+            }
+            sendExtraChunk(connection, healthChunks.first())
+            return
+        }
+        controlPacket?.let { sendExtraChunk(connection,it); return }
         val requested = settingRequest
         if (requested != null) {
             val useV3 = requested.kind == IdoSettingsProtocol.Kind.HEART_RATE && IdoDeviceInfo.BULK_NOTIFY in idoSubscribed
@@ -309,6 +387,63 @@ class BleDiagnosticActivity : Activity() {
         } catch (_: SecurityException) { finishIdo("Permissão Bluetooth revogada durante consulta IDO.") }
     }
 
+    private fun startControl(packet: ByteArray) {
+        val connection = gatt
+        if (connection == null || !idoChannels || idoActive || connectionState.state != BleConnectionState.State.READY) {
+            controlResult?.text = "Conecte o relógio e aguarde a operação atual."
+            return
+        }
+        controlPacket = packet
+        controlResult?.text = "Enviando comando de referência..."
+        startIdo(connection)
+    }
+
+    private fun startHealthProbe(connection: BluetoothGatt) {
+        if (gatt !== connection || !idoChannels || !idoBulkChannel || idoActive ||
+            connectionState.state != BleConnectionState.State.READY) return
+        val address = currentAddress ?: return
+        val offsets = localData { offsets(address) } ?: run {
+            healthProbeStatus?.text = "Banco local indisponível; consulta cancelada."
+            return
+        }
+        val sequence = ++settingSequence and 65535
+        healthSequence = sequence
+        healthProbe = IdoHealthV3.Receiver()
+        healthChunks = IdoHealthV3.chunks(IdoHealthV3.sizes(sequence,offsets))
+        healthWritten = 0
+        healthTotal = null
+        healthProbeStatus?.text = "Consultando tamanho; nenhum registro ou offset será alterado."
+        startIdo(connection)
+    }
+
+    private fun sendExtraChunk(connection: BluetoothGatt, packet: ByteArray) {
+        val target = connection.getService(UUID.fromString(IdoDeviceInfo.SERVICE))
+            ?.getCharacteristic(UUID.fromString(IdoDeviceInfo.WRITE))
+        if (target == null) { finishIdo("Canal de envio indisponível."); return }
+        try {
+            val started = if (Build.VERSION.SDK_INT >= 33) {
+                connection.writeCharacteristic(target, packet, BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT) == android.bluetooth.BluetoothStatusCodes.SUCCESS
+            } else {
+                target.writeType = BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT
+                @Suppress("DEPRECATION")
+                target.value = packet
+                @Suppress("DEPRECATION")
+                connection.writeCharacteristic(target)
+            }
+            if (!started) { finishIdo("Escrita não iniciada."); abortTimedOutSession() }
+            else entryLog("Controle TX 0AF6: ${IdoQueries.hex(packet)}")
+        } catch (_: SecurityException) {
+            finishIdo("Permissão Bluetooth revogada.")
+            abortTimedOutSession()
+        }
+    }
+
+    private fun finishHealthIfReady() {
+        val total = healthTotal ?: return
+        if (healthWritten != healthChunks.size) return
+        finishIdo("Tamanho v3 informado: $total bytes. Dados não baixados; nenhum offset alterado.")
+    }
+
     private fun sendSettingChunk(connection: BluetoothGatt) {
         val packet = settingExchange?.nextChunk ?: return
         val target = connection.getService(UUID.fromString(IdoDeviceInfo.SERVICE))
@@ -333,6 +468,7 @@ class BleDiagnosticActivity : Activity() {
         if (gatt !== connection || !idoChannels || idoActive || connectionState.state != BleConnectionState.State.READY ||
             !attemptedSettings.add(request.kind)) return
         settingRequest = request
+        currentAddress?.let { address -> localData { recordSetting(address, request, "Solicitado; envio não confirmado") } }
         settingsResult?.text = "Aguardando resposta do relógio"
         startIdo(connection)
     }
@@ -342,9 +478,22 @@ class BleDiagnosticActivity : Activity() {
             characteristic.service.uuid.toString() != IdoDeviceInfo.SERVICE ||
             characteristic.uuid.toString() != IdoDeviceInfo.WRITE) return
         if (status != BluetoothGatt.GATT_SUCCESS) {
-            val wasSetting = settingRequest != null
+            val wasSetting = settingRequest != null || controlPacket != null || healthProbe != null
             finishIdo("Falha na escrita IDO: $status")
             if (wasSetting) abortTimedOutSession()
+        } else if (controlPacket != null) {
+            finishIdo("Escrita ATT confirmada. Confira o efeito no relógio; sem ACK de aplicação conhecido.")
+        } else if (healthProbe != null) {
+            val probe = healthProbe
+            healthWritten++
+            entryLog("Saúde TX ATT $healthWritten/${healthChunks.size}")
+            if (healthWritten < healthChunks.size) {
+                handler.postDelayed({
+                    if (idoActive && gatt === connection && healthProbe === probe) {
+                        sendExtraChunk(connection,healthChunks[healthWritten])
+                    }
+                },25)
+            } else finishHealthIfReady()
         } else if (settingRequest != null) {
             entryLog("Config TX confirmado pelo Android (ATT).")
             val exchange = settingExchange ?: return
@@ -367,6 +516,29 @@ class BleDiagnosticActivity : Activity() {
             characteristic.service.uuid.toString() != IdoDeviceInfo.SERVICE) return
         val channel = characteristic.uuid.toString()
         if (channel !in idoSubscribed) return
+        if (controlPacket != null) {
+            entryLog("Controle RX ${channel.substring(4,8)}: ${value.size} bytes; resposta não homologada.")
+            return
+        }
+        healthProbe?.let { receiver ->
+            if (channel != IdoDeviceInfo.BULK_NOTIFY || value.isEmpty() || value[0] != 0x33.toByte()) return
+            try {
+                val complete = receiver.feed(value) ?: return
+                val seq = healthSequence ?: return
+                val header = IdoHealthV3.validate(complete)
+                if (header != IdoHealthV3.Header(5,seq)) {
+                    entryLog("Saúde RX ignorado: comando ou sequência diferente.")
+                    return
+                }
+                healthTotal = IdoHealthV3.total(complete,seq)
+                entryLog("Saúde RX 0AF2: tamanho e CRC válidos; ${complete.size} bytes.")
+                finishHealthIfReady()
+            } catch (_: IllegalArgumentException) {
+                finishIdo("Resposta v3 incompatível ou incompleta; nenhum offset alterado.")
+                abortTimedOutSession()
+            }
+            return
+        }
         val setting = settingExchange
         if (setting != null) {
             if (setting.isRelevant(channel, value) && value.size <= 64) entryLog("Config RX ${channel.substring(4, 8)}: ${IdoQueries.hex(value)}")
@@ -399,7 +571,11 @@ class BleDiagnosticActivity : Activity() {
     private fun acceptIdoReply(reply: IdoQueries.Reply) {
         reply.deviceInfo?.let { idoInfo = it }
         reply.battery?.let { idoBattery = it }
-        reply.liveData?.let { idoLive = it }
+        reply.liveData?.let { data ->
+            idoLive = data
+            currentAddress?.let { address -> localData { saveSnapshot(address, System.currentTimeMillis(), data) } }
+            renderHistory()
+        }
         updateWatchSummary()
         finishIdo("${reply.summary()} (interpretação experimental, não confirmada para XS-1).")
     }
@@ -415,12 +591,24 @@ class BleDiagnosticActivity : Activity() {
             }
         } else "Resposta IDO não homologada (status=${reply.status}); não considerada sucesso. Reconecte se precisar repetir."
         finishIdo(message, receivedEntryReply = true)
-        if (reply.command == IdoEntryProtocol.Command.UNBIND && reply.matchesObservedAck) abortTimedOutSession()
+        if (reply.command == IdoEntryProtocol.Command.UNBIND && reply.matchesObservedAck) {
+            currentAddress?.let { address -> localData { forgetPair(address) } }
+            confirmedAddress = null
+            autoReconnect.cancel()
+            cancelRetry()
+            abortTimedOutSession()
+        }
     }
 
     private fun startEntry(connection: BluetoothGatt, command: IdoEntryProtocol.Command) {
         if (idoActive || gatt !== connection || !idoChannels || connectionState.state != BleConnectionState.State.READY ||
             !entrySession.start(command)) return
+        if (command == IdoEntryProtocol.Command.UNBIND) {
+            autoReconnect.cancel(); cancelRetry()
+            // Never automatically reconnect to a device after a requested unbind, even if ACK is lost.
+            currentAddress?.let { address -> localData { forgetPair(address) } }
+            confirmedAddress = null
+        }
         entryCommand = command
         startIdo(connection)
     }
@@ -430,7 +618,7 @@ class BleDiagnosticActivity : Activity() {
         idoActive = true
         idoPhase = 1
         idoConnection = connection
-        if (!transition(BleConnectionState.Event.READ)) { idoActive = false; idoPhase = 0; idoConnection = null; entryCommand = null; settingRequest = null; return }
+        if (!transition(BleConnectionState.Event.READ)) { idoActive = false; idoPhase = 0; idoConnection = null; entryCommand = null; settingRequest = null; controlPacket = null; healthProbe = null; return }
         handler.postDelayed(idoTimeout, 10_000)
         val message = "IDO ${idoOperationLabel()}: preparando canais de resposta."
         if (entryCommand != null || settingRequest != null) entryLog(message) else log(message)
@@ -464,6 +652,12 @@ class BleDiagnosticActivity : Activity() {
         settingRequest = null
         settingExchange = null
         attemptedSettings.clear()
+        controlPacket = null
+        healthProbe = null
+        healthSequence = null
+        healthChunks = emptyList()
+        healthWritten = 0
+        healthTotal = null
         settingsResult?.text = "Nenhuma configuração confirmada nesta sessão. Para repetir um controle, reconecte o relógio."
         connectedName = null
         idoSubscribed.clear()
@@ -537,7 +731,7 @@ class BleDiagnosticActivity : Activity() {
         val timestamp = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.getDefault()).format(Date())
         if (report.size >= maxReportEntries) report.removeAt(0)
         report.add("$message | $timestamp")
-        output.text = report.takeLast(80).joinToString("\n")
+        if (::output.isInitialized) output.text = report.takeLast(80).joinToString("\n")
         refreshConnectionStatus()
     }
 
@@ -695,6 +889,7 @@ class BleDiagnosticActivity : Activity() {
                         gatt = null
                         transition(BleConnectionState.Event.CLOSED)
                         log("Conexão encerrada. Código: " + status)
+                        scheduleReconnect()
                         if (shouldAlert && !isFinishing && !isDestroyed) {
                             try {
                                 ToneGenerator(AudioManager.STREAM_ALARM, 90).also { tone ->
@@ -773,6 +968,16 @@ class BleDiagnosticActivity : Activity() {
                         (BluetoothGattCharacteristic.PROPERTY_WRITE or BluetoothGattCharacteristic.PROPERTY_WRITE_NO_RESPONSE) != 0 &&
                         notifyCharacteristic(connection, IdoDeviceInfo.BULK_NOTIFY) != null
                     updateWatchSummary()
+                    if (idoChannels) autoReconnect.ready()
+                    if (idoChannels && currentAddress != null && currentAddress == confirmedAddress &&
+                        companionPrefs.getBoolean("sync_on_connect",false)) {
+                        handler.post {
+                            if (gatt === connection && connectionState.state == BleConnectionState.State.READY && !idoActive) {
+                                idoSelectedQuery = IdoQueries.Query.LIVE_DATA
+                                startIdo(connection)
+                            }
+                        }
+                    }
                     if (idoChannels) log("Perfil IDO candidato identificado por serviço e propriedades GATT; modelo e chipset não confirmados.")
                     refreshConnectionStatus()
                     log("Leituras proprietárias disponíveis sob autorização: ${vendorReadQueue.size}.")
@@ -793,6 +998,8 @@ class BleDiagnosticActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        confirmedAddress = localData { lastPair() }
+        confirmedAddress?.let(reconnectPolicy::selected)
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(18), dp(16), dp(18), dp(24))
@@ -934,7 +1141,7 @@ class BleDiagnosticActivity : Activity() {
                 val address = reconnectPolicy.address() ?: return@setOnClickListener
                 if (!reconnectPolicy.available(scanning,
                         connectionState.state == BleConnectionState.State.DISCONNECTED,
-                        found.containsKey(address), bluetoothAvailable())) return@setOnClickListener
+                        (found.containsKey(address) || address == confirmedAddress), bluetoothAvailable())) return@setOnClickListener
                 inspect(address)
             }
             styleButton(this)
@@ -1047,6 +1254,13 @@ class BleDiagnosticActivity : Activity() {
                         if (gatt === connection && connectionState.state == BleConnectionState.State.READY && entrySession.confirmScreen()) {
                             updateWatchSummary()
                             entryLog("Usuário confirmou saída física da tela QR nesta sessão.")
+                            currentAddress?.let { address ->
+                                if (localData { confirmPair(address); true } == true) {
+                                    confirmedAddress = address
+                                    autoReconnect.arm(companionPrefs.getBoolean("auto_reconnect",false))
+                                }
+                            }
+                            refreshConnectionStatus()
                         }
                     }.show()
             }
@@ -1315,16 +1529,50 @@ class BleDiagnosticActivity : Activity() {
         heading(health, "Atividade instantânea")
         healthMetrics = card(health, "Dados do relógio", "Passos: —\nDistância: —\nÚltima FC: —")
         healthRefresh = action(health, "Consultar atividade", false) { getData(IdoQueries.Query.LIVE_DATA) }
+        historyView = card(health, "Consultas instantâneas salvas", "Nenhuma consulta instantânea salva.")
+        renderHistory()
+        action(health, "Apagar histórico local") {
+            val address = currentAddress ?: confirmedAddress
+            if (address != null) AlertDialog.Builder(this).setTitle("Apagar histórico deste dispositivo?")
+                .setNegativeButton("Cancelar",null).setPositiveButton("Apagar") { _,_ ->
+                    localData { clearHistory(address) }
+                    renderHistory()
+                }.show()
+        }
+        healthProbeStatus = card(health, "Histórico v3", "Aguardando validação dos formatos do XS-1.")
+        action(health, "Consultar tamanho do histórico (experimental)") {
+            val connection = gatt
+            if (connection != null && connectionState.state == BleConnectionState.State.READY && idoBulkChannel) {
+                AlertDialog.Builder(this).setMessage("Consultar apenas o tamanho do histórico v3? Nenhum offset será alterado.")
+                    .setNegativeButton("Cancelar",null).setPositiveButton("Consultar") { _,_ -> startHealthProbe(connection) }.show()
+            } else healthProbeStatus?.text = "Conecte um relógio com canal v3 disponível."
+        }
         card(health, "Sono", "Histórico ainda indisponível • depende do sync v3")
         card(health, "SpO₂", "Histórico ainda indisponível • depende do sync v3")
         heading(faces, "Personalize seu relógio")
-        wallpaperPreview = android.widget.ImageView(this).apply {
+        wallpaperPreview = WatchfacePreview(this).apply {
             scaleType = android.widget.ImageView.ScaleType.CENTER_CROP
-            contentDescription = "Prévia quadrada do mostrador"
+            contentDescription = "Prévia de mostrador com hora e métricas simuladas"
             setBackgroundColor(Color.rgb(19, 43, 60))
             faces.addView(this, LinearLayout.LayoutParams(dp(200), dp(200)).apply { gravity = android.view.Gravity.CENTER_HORIZONTAL })
         }
-        wallpaperLabel = card(faces, "Prévia local", "Recorte de referência, resolução do relógio ainda não confirmada.")
+        wallpaperLabel = card(faces, "Prévia local", "Horário e métricas simulados; resolução do XS-1 ainda não confirmada.")
+        action(faces,"Proporção da prévia") {
+            AlertDialog.Builder(this).setItems(arrayOf("Quadrada (1:1)","Retangular (4:5)","Retangular (3:4)")) { _,which ->
+                wallpaperPreview?.let { view ->
+                    val height = when(which) { 1 -> 250; 2 -> 267; else -> 200 }
+                    view.layoutParams = LinearLayout.LayoutParams(dp(200),dp(height)).apply { gravity=android.view.Gravity.CENTER_HORIZONTAL }
+                }
+            }.show()
+        }
+        action(faces,"Cor do relógio") {
+            AlertDialog.Builder(this).setItems(arrayOf("Branco","Azul claro","Dourado","Preto")) { _,index ->
+                (wallpaperPreview as? WatchfacePreview)?.ink = listOf(Color.WHITE,Color.CYAN,Color.rgb(255,211,110),Color.BLACK)[index]
+            }.show()
+        }
+        action(faces,"Alternar métricas simuladas") {
+            (wallpaperPreview as? WatchfacePreview)?.let { it.showMetrics = !it.showMetrics }
+        }
         action(faces, "Escolher imagem da galeria") {
             try {
                 startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
@@ -1350,6 +1598,54 @@ class BleDiagnosticActivity : Activity() {
         move(idoButton, advanced)
         move(signalButton, advanced)
         move(signalText, advanced)
+        heading(devicePage, "Conexão")
+        action(devicePage, "Reconexão automática") {
+            val enabled = companionPrefs.getBoolean("auto_reconnect",false)
+            AlertDialog.Builder(this).setTitle("Reconexão com app aberto")
+                .setMessage("Até 5 tentativas após perda de conexão. Não realiza bind automático nem funciona em segundo plano.")
+                .setNegativeButton("Cancelar",null)
+                .setPositiveButton(if(enabled) "Desativar" else "Ativar") { _,_ ->
+                    companionPrefs.edit().putBoolean("auto_reconnect",!enabled).apply()
+                    cancelRetry()
+                    autoReconnect.arm(!enabled && currentAddress != null && currentAddress == confirmedAddress)
+                }.show()
+        }
+        action(devicePage,"Lembrar relógio já vinculado") {
+            val address = currentAddress
+            val connection = gatt
+            if (address != null && connection != null && idoChannels && connectionState.state == BleConnectionState.State.READY) {
+                AlertDialog.Builder(this).setTitle("Guardar dispositivo")
+                    .setMessage("Confirme que este é seu relógio e que já está vinculado. Salva o endereço para reconexão; não envia bind nem altera a evidência de vínculo da sessão.")
+                    .setNegativeButton("Cancelar",null).setPositiveButton("Guardar") { _,_ ->
+                        if (gatt === connection) {
+                            if (localData { confirmPair(address); true } == true) {
+                                confirmedAddress = address
+                                autoReconnect.arm(companionPrefs.getBoolean("auto_reconnect",false))
+                                renderHistory()
+                            }
+                        }
+                    }.show()
+            }
+        }
+        action(devicePage,"Atualizar atividade ao conectar") {
+            val enabled=companionPrefs.getBoolean("sync_on_connect",false)
+            AlertDialog.Builder(this).setTitle("Consulta automática")
+                .setMessage("Consulta atividade instantânea do dispositivo lembrado após a conexão. Não executa bind, setTime nem sync v3.")
+                .setNegativeButton("Cancelar",null)
+                .setPositiveButton(if(enabled) "Desativar" else "Ativar") { _,_ ->
+                    companionPrefs.edit().putBoolean("sync_on_connect",!enabled).apply()
+                }.show()
+        }
+        controlResult = card(devicePage,"Localizar relógio", "Comando de referência; efeito físico ainda não validado no XS-1.")
+        action(devicePage,"Encontrar relógio") { startControl(IdoControlProtocol.findWatch(true)) }
+        action(devicePage,"Parar localização") { startControl(IdoControlProtocol.findWatch(false)) }
+        action(devicePage,"Configurar alarme no slot 1") {
+            AlertDialog.Builder(this).setMessage("Pode substituir o primeiro alarme do relógio. Compatibilidade experimental.")
+                .setNegativeButton("Cancelar",null).setPositiveButton("Continuar") { _,_ ->
+                    android.app.TimePickerDialog(this,{ _,hour,minute -> startControl(IdoControlProtocol.alarm(0,true,hour,minute)) },7,0,true).show()
+                }.show()
+        }
+        card(devicePage,"Notificações do celular", "Pendente: formato de texto e identificação de aplicativos ainda não comprovados.")
         heading(devicePage, "Tela e monitoramento")
         settingsResult = card(devicePage, "Configurações", "Nenhuma configuração confirmada nesta sessão. Para repetir um controle, reconecte o relógio.")
         fun chooseSetting(kind: IdoSettingsProtocol.Kind) {
@@ -1396,6 +1692,7 @@ class BleDiagnosticActivity : Activity() {
             scroll.removeAllViews()
             scroll.addView(if (index == 4) advanced else pages[index])
             scroll.scrollTo(0, 0)
+            if (index == 1) renderHistory()
             bar.text = if (index == 4) "Avançado" else "XWatch  /  " + tabs[index]
             buttons.forEachIndexed { i, b -> b.setTextColor(if (i == index) Color.rgb(0, 111, 122) else Color.rgb(82, 96, 108)) }
         }
@@ -1506,6 +1803,7 @@ class BleDiagnosticActivity : Activity() {
     }
 
     private fun startScan() {
+        cancelRetry()
         if (connectionState.state != BleConnectionState.State.DISCONNECTED) {
             log("Desconecte o relógio antes de iniciar outra busca.")
             return
@@ -1556,7 +1854,14 @@ class BleDiagnosticActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
+        foreground = true
         updateReconnectButton()
+    }
+
+    override fun onPause() {
+        foreground = false
+        cancelRetry()
+        super.onPause()
     }
 
     private fun updateReconnectButton() {
@@ -1564,7 +1869,7 @@ class BleDiagnosticActivity : Activity() {
             val address = reconnectPolicy.address()
             reconnectButton.isEnabled = reconnectPolicy.available(scanning,
                 connectionState.state == BleConnectionState.State.DISCONNECTED,
-                address != null && found.containsKey(address), bluetoothAvailable())
+                address != null && (found.containsKey(address) || address == confirmedAddress), bluetoothAvailable())
         }
     }
 
@@ -1584,6 +1889,8 @@ class BleDiagnosticActivity : Activity() {
     }
 
     private fun disconnectCurrent() {
+        cancelRetry()
+        autoReconnect.cancel()
         reconnectPolicy.userDisconnected()
         updateReconnectButton()
         resetSession()
@@ -1598,7 +1905,8 @@ class BleDiagnosticActivity : Activity() {
         updateReconnectButton()
     }
 
-    private fun inspect(address: String) {
+    private fun inspect(address: String, automatic: Boolean = false) {
+        cancelRetry()
         if (!permitted()) {
             pendingBleAction.request(PendingBleAction.Action.Inspect(address))
             requestPermissions(requiredPermissions(), 120)
@@ -1609,7 +1917,12 @@ class BleDiagnosticActivity : Activity() {
             updateReconnectButton()
             return
         }
-        val device = found[address] ?: return
+        val device = found[address] ?: if (address == confirmedAddress) {
+            try { adapter?.getRemoteDevice(address) } catch (_: IllegalArgumentException) { null }
+        } else null
+        if (device == null) return
+        if (!automatic) autoReconnect.arm(address == confirmedAddress && companionPrefs.getBoolean("auto_reconnect", false))
+        currentAddress = address
         reconnectPolicy.selected(address)
         advertisedCompanyIds[address]?.takeIf { it.isNotEmpty() }?.let { ids ->
             log("IDs de fabricante BLE anunciados: " + ids.sorted().joinToString(", ") { "0x%04X".format(it) } +
@@ -1643,6 +1956,7 @@ class BleDiagnosticActivity : Activity() {
             if (connection == null) {
                 transition(BleConnectionState.Event.CLOSED)
                 log("Não foi possível iniciar a conexão GATT.")
+                scheduleReconnect()
                 updateReconnectButton()
                 return
             }
@@ -1653,6 +1967,7 @@ class BleDiagnosticActivity : Activity() {
                     gatt = null
                     transition(BleConnectionState.Event.CLOSED)
                     try { connection.disconnect(); closeGatt(connection) } catch (_: SecurityException) { closeGatt(connection) }
+                    scheduleReconnect()
                     updateReconnectButton()
                 }
             }
@@ -1681,7 +1996,7 @@ class BleDiagnosticActivity : Activity() {
                 val bitmap = contentResolver.openInputStream(uri)?.use { android.graphics.BitmapFactory.decodeStream(it, null, options) }
                     ?: error("Imagem inválida")
                 wallpaperPreview?.setImageBitmap(bitmap)
-                wallpaperLabel?.text = "Imagem selecionada • recorte central apenas local"
+                wallpaperLabel?.text = "Imagem selecionada • recorte central local, dados simulados"
             } catch (_: Exception) { wallpaperLabel?.text = "Não foi possível abrir a imagem." }
             return
         }
@@ -1754,6 +2069,8 @@ class BleDiagnosticActivity : Activity() {
     }
 
     override fun onDestroy() {
+        cancelRetry()
+        autoReconnect.cancel()
         pendingBleAction.clear()
         if (receiverRegistered) { unregisterReceiver(bluetoothStateReceiver); receiverRegistered = false }
         stopScan()
@@ -1763,6 +2080,7 @@ class BleDiagnosticActivity : Activity() {
         gatt = null
         transition(BleConnectionState.Event.CLOSED)
         try { connection?.disconnect() } catch (_: SecurityException) {} finally { closeGatt(connection) }
+        if (storeOpened) store.close()
         super.onDestroy()
     }
 }

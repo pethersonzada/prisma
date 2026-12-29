@@ -1,0 +1,111 @@
+package br.com.xwatch.xs1
+
+import java.time.LocalDate
+
+/**
+ * Wire candidates from the TOOBUR implementation, independently encoded.
+ * No offsets may be advanced by a size reply, ATT ACK, or unverified layout.
+ */
+object IdoHealthV3 {
+    enum class Type(val id: Int, val label: String) {
+        SPO2(1,"SpO₂"), PRESSURE(2,"Pressão/estresse"), HR(3,"Frequência cardíaca"),
+        ACTIVITY(4,"Atividade"), SWIM(6,"Natação"), SLEEP(7,"Sono"), SPORT(8,"Esporte")
+    }
+    enum class Operation(val id: Int) { START(0), STOP(1) }
+    private val magic = byteArrayOf(0x33, 0xDA.toByte(), 0xAD.toByte(), 0xDA.toByte(), 0xAD.toByte(), 1)
+    private fun ByteArray.put(index: Int, value: Long, width: Int) {
+        repeat(width) { this[index+it] = (value ushr (it*8)).toByte() }
+    }
+    private fun number(b: ByteArray, index: Int, width: Int): Long {
+        require(index >= 0 && index + width <= b.size)
+        return (0 until width).fold(0L) { acc,i -> acc or ((b[index+i].toLong() and 255) shl (8*i)) }
+    }
+    private fun frame(command: Int, sequence: Int, size: Int, fill: ByteArray.() -> Unit): ByteArray {
+        require(sequence in 0..65535)
+        return ByteArray(size).apply {
+            magic.copyInto(this)
+            put(6, (size-3).toLong(),2); put(8,command.toLong(),2); put(10,sequence.toLong(),2)
+            fill()
+            put(size-2, IdoSettingsProtocol.crc(this,1,size-2).toLong(),2)
+        }
+    }
+    fun sizes(sequence: Int, offsets: Map<Int,Long>): ByteArray {
+        require(offsets.keys.all { key -> Type.entries.any { it.id == key } })
+        require(offsets.values.all { it in 0..0xFFFFFFFFL })
+        return frame(5,sequence,137) {
+            Type.entries.forEachIndexed { index,type ->
+                val at = 12+index*5
+                put(at,type.id.toLong(),1)
+                put(at+1,offsets[type.id] ?: 0L,4)
+            }
+        }
+    }
+    fun transfer(sequence: Int, type: Type, operation: Operation, offset: Int): ByteArray {
+        require(offset in 0..65535)
+        return frame(4,sequence,19) {
+            put(12,operation.id.toLong(),1)
+            put(13,type.id.toLong(),1)
+            put(14,if (type in setOf(Type.ACTIVITY,Type.SWIM,Type.SLEEP)) 0L else 1L,1)
+            put(15,offset.toLong(),2)
+        }
+    }
+    fun chunks(frame: ByteArray): List<ByteArray> = frame.toList().chunked(20).map { it.toByteArray() }
+    data class Header(val command: Int, val sequence: Int)
+    fun validate(frame: ByteArray): Header {
+        require(frame.size >= 14 && frame.take(6) == magic.toList()) { "Cabeçalho v3 inválido" }
+        require(number(frame,6,2)+3 == frame.size.toLong()) { "Comprimento v3 incompatível" }
+        require(number(frame,frame.size-2,2) == IdoSettingsProtocol.crc(frame,1,frame.size-2).toLong()) { "CRC v3 inválido" }
+        return Header(number(frame,8,2).toInt(),number(frame,10,2).toInt())
+    }
+    fun total(frame: ByteArray, sequence: Int): Long {
+        require(validate(frame) == Header(5,sequence) && frame.size >= 18)
+        return number(frame,12,4)
+    }
+    data class Block(val type: Type, val count: Int, val header: ByteArray, val data: ByteArray)
+    fun block(frame: ByteArray, sequence: Int, type: Type): Block {
+        require(validate(frame) == Header(4,sequence) && frame.size >= 28)
+        require(number(frame,12,1) == 0L && number(frame,13,1) == type.id.toLong())
+        val count = number(frame,17,2).toInt()
+        val headerSize = number(frame,19,2).toInt()
+        val dataSize = number(frame,21,4)
+        require(26L+headerSize+dataSize == frame.size-2L) { "Bloco v3 truncado ou layout desconhecido" }
+        return Block(type,count,frame.copyOfRange(26,26+headerSize),frame.copyOfRange(26+headerSize,frame.size-2))
+    }
+    data class Metric(val date: LocalDate, val secondOfDay: Int, val value: Int)
+    /** Only unambiguous native 7003, exact 2-byte delta/value records. No heuristic fallback. */
+    fun metrics(block: Block): List<Metric> {
+        require(block.type in setOf(Type.HR,Type.SPO2,Type.PRESSURE))
+        require(block.header.size == 25 && block.data.size == block.count*2)
+        val h=block.header
+        val date=LocalDate.of(number(h,0,2).toInt(),number(h,2,1).toInt(),number(h,3,1).toInt())
+        require(date.year in 2018..2036)
+        var seconds=number(h,4,4)
+        val range=when(block.type) { Type.HR -> 1..250; Type.SPO2 -> 50..100; else -> 0..100 }
+        return List(block.count) { i ->
+            seconds += number(block.data,i*2,1)
+            val value=number(block.data,i*2+1,1).toInt()
+            require(seconds in 0..86399 && value in range) { "Amostra fora do layout esperado" }
+            Metric(date,seconds.toInt(),value)
+        }
+    }
+    class Receiver {
+        private var partial = byteArrayOf()
+        fun feed(packet: ByteArray): ByteArray? {
+            require(packet.isNotEmpty())
+            if (packet.take(6)==magic.toList()) {
+                require(partial.isEmpty() && packet.size >= 12) { "Início v3 inesperado" }
+                partial=packet.copyOf()
+            } else {
+                require(partial.isNotEmpty() && packet[0]==0x33.toByte() && packet.size>1) { "Fragmento sem contexto" }
+                partial += packet.copyOfRange(1,packet.size)
+            }
+            val size=number(partial,6,2).toInt()+3
+            require(size in 14..65538 && partial.size<=size) { "Fragmento excedente" }
+            if(partial.size!=size) return null
+            val complete=partial
+            partial=byteArrayOf()
+            validate(complete)
+            return complete
+        }
+    }
+}
