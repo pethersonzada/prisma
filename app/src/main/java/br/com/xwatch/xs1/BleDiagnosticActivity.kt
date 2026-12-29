@@ -337,7 +337,7 @@ class BleDiagnosticActivity : Activity() {
                             ch.properties and BluetoothGattCharacteristic.PROPERTY_READ != 0)
                     }.sortedBy { GattReadPolicy.order(it.service.uuid, it.uuid) }
                     readButton.isEnabled = readQueue.isNotEmpty()
-                    vendorReadQueue = vendorServices.flatMap { it.characteristics }
+                    vendorReadQueue = connection.services.filter { !GattServiceClassifier.isKnownStandard(it.uuid) }.flatMap { it.characteristics }
                         .filter { it.properties and BluetoothGattCharacteristic.PROPERTY_READ != 0 }
                         .take(8)
                     vendorReadButton.isEnabled = vendorReadQueue.isNotEmpty()
