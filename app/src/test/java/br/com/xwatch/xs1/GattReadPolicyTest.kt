@@ -16,19 +16,19 @@ class GattReadPolicyTest {
         assertFalse(GattReadPolicy.allows(uuid("180a"), uuid("2a29"), false))
     }
     @Test fun deviceInformationReadsRequireExactServiceAndReadProperty() {
-        for (id in listOf("2a29", "2a24", "2a27", "2a26")) {
+        for (id in listOf("2a29", "2a24", "2a27", "2a26", "2a28")) {
             assertTrue(GattReadPolicy.allows(uuid("180a"), uuid(id), true))
             assertFalse(GattReadPolicy.allows(uuid("180a"), uuid(id), false))
             assertFalse(GattReadPolicy.allows(uuid("0af0"), uuid(id), true))
         }
         assertFalse(GattReadPolicy.allows(uuid("180a"), uuid("2a25"), true))
-        assertEquals(7, GattReadPolicy.approvedCharacteristics().distinct().size)
+        assertEquals(8, GattReadPolicy.approvedCharacteristics().distinct().size)
     }
     @Test fun ordersSafeReadsPredictably() {
         assertTrue(GattReadPolicy.order(uuid("1800"), uuid("2a00")) < GattReadPolicy.order(uuid("180f"), uuid("2a19")))
     }
     @Test fun approvedListExcludesVendorCharacteristics() {
-        assertEquals(7, GattReadPolicy.approvedCharacteristics().size)
+        assertEquals(8, GattReadPolicy.approvedCharacteristics().size)
         assertFalse(GattReadPolicy.approvedCharacteristics().any { it.first == uuid("0af0") })
     }
 }

@@ -23,6 +23,7 @@ class StandardGattDecoderTest {
         assertEquals("Modelo: XS?1", StandardGattDecoder.decode("2a24", "XS\n1".toByteArray()))
         assertEquals("Revisão de hardware: 1.0", StandardGattDecoder.decode("2a27", "1.0".toByteArray()))
         assertEquals("Revisão de firmware: 2.0", StandardGattDecoder.decode("2a26", "2.0".toByteArray()))
+        assertEquals("Revisão de software: 3.1", StandardGattDecoder.decode("2a28", "3.1".toByteArray()))
         assertEquals("Fabricante: resposta inválida", StandardGattDecoder.decode("2a29", byteArrayOf()))
         assertNull(StandardGattDecoder.decode("0af7", "teste".toByteArray()))
     }
