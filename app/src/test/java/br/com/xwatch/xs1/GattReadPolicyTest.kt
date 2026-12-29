@@ -11,12 +11,15 @@ class GattReadPolicyTest {
         assertFalse(GattReadPolicy.allows(uuid("180f"), uuid("2a19"), false))
         assertFalse(GattReadPolicy.allows(uuid("1800"), uuid("2a19"), true))
         assertFalse(GattReadPolicy.allows(uuid("0af0"), uuid("0af7"), true))
+        assertTrue(GattReadPolicy.allows(uuid("180a"), uuid("2a29"), true))
+        assertFalse(GattReadPolicy.allows(uuid("0af0"), uuid("2a29"), true))
+        assertFalse(GattReadPolicy.allows(uuid("180a"), uuid("2a29"), false))
     }
     @Test fun ordersSafeReadsPredictably() {
         assertTrue(GattReadPolicy.order(uuid("1800"), uuid("2a00")) < GattReadPolicy.order(uuid("180f"), uuid("2a19")))
     }
     @Test fun approvedListExcludesVendorCharacteristics() {
-        assertEquals(3, GattReadPolicy.approvedCharacteristics().size)
+        assertEquals(7, GattReadPolicy.approvedCharacteristics().size)
         assertFalse(GattReadPolicy.approvedCharacteristics().any { it.first == uuid("0af0") })
     }
 }
