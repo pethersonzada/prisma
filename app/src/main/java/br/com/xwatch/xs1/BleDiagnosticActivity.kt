@@ -158,7 +158,9 @@ class BleDiagnosticActivity : Activity() {
             log("IDO RX ignorado: resposta incompatível ou inválida para ${idoSelectedQuery.label}.")
             return
         }
-        val summary = reply.deviceInfo?.summary() ?: "Resposta ${idoSelectedQuery.label}: ${reply.rawHex}"
+        val summary = reply.deviceInfo?.summary() ?: "Resposta ${idoSelectedQuery.label}"
+        log("IDO RX validado ${idoSelectedQuery.label}: ${reply.rawHex}")
+        log("A leitura IDO não confirma emparelhamento, desbloqueio ou compatibilidade com o XS-1.")
         finishIdo("$summary (interpretação experimental, não confirmada para XS-1).")
     }
     private fun startIdo(connection: BluetoothGatt) {
