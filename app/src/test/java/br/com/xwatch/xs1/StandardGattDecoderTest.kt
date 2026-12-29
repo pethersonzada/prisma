@@ -26,6 +26,14 @@ class StandardGattDecoderTest {
         assertEquals("Fabricante: resposta inválida", StandardGattDecoder.decode("2a29", byteArrayOf()))
         assertNull(StandardGattDecoder.decode("0af7", "teste".toByteArray()))
     }
+    @Test fun rejectsOversizedDeviceInformationAndLimitsDisplayedText() {
+        assertEquals("Modelo: resposta inválida",
+            StandardGattDecoder.decode("2a24", ByteArray(257) { 65 }))
+        assertEquals("Revisão de firmware: resposta inválida",
+            StandardGattDecoder.decode("2a26", byteArrayOf()))
+        val decoded = StandardGattDecoder.decode("2a29", ByteArray(100) { 65 })
+        assertEquals("Fabricante: " + "A".repeat(64), decoded)
+    }
     @Test fun rejectsEmptyGapName() {
         assertEquals("Nome GAP: resposta inválida", StandardGattDecoder.decode("2a00", byteArrayOf()))
     }
