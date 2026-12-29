@@ -78,6 +78,9 @@ class BleDiagnosticActivity : Activity() {
     private var readQueue = emptyList<BluetoothGattCharacteristic>()
     private lateinit var readButton: Button
     private lateinit var signalButton: Button
+    private lateinit var vendorReadButton: Button
+    private var vendorReadActive = false
+    private var vendorReadQueue = emptyList<BluetoothGattCharacteristic>()
     private lateinit var signalText: TextView
     private var lostConnectionAlert = false
     private lateinit var alertButton: Button
@@ -92,16 +95,18 @@ class BleDiagnosticActivity : Activity() {
         clearReadTimeout()
         readRequested = false
         readSequence.cancel()
+        vendorReadActive = false
         if (gatt !== connection) return
         if (transition(BleConnectionState.Event.FINISH_READ)) {
             readButton.isEnabled = readQueue.isNotEmpty()
+            if (::vendorReadButton.isInitialized) vendorReadButton.isEnabled = vendorReadQueue.isNotEmpty()
             log("Sessão BLE mantida. Você pode repetir as leituras ou desconectar manualmente.")
         }
     }
     private fun readNext(connection: BluetoothGatt) {
         if (gatt !== connection || !readRequested) return
         clearReadTimeout()
-        val characteristic = readSequence.current ?: run { log("Leitura padronizada concluída."); finishRead(connection); return }
+        val characteristic = readSequence.current ?: run { log(if (vendorReadActive) "Leitura exploratória concluída." else "Leitura padronizada concluída."); finishRead(connection); return }
         val shortId = characteristic.uuid.toString().substring(4, 8)
         try {
             if (!connection.readCharacteristic(characteristic)) {
@@ -115,7 +120,10 @@ class BleDiagnosticActivity : Activity() {
         clearReadTimeout()
         val id = characteristic.uuid.toString().substring(4, 8).lowercase()
         if (status != BluetoothGatt.GATT_SUCCESS) log("Leitura $id falhou: código $status")
-        else StandardGattDecoder.decode(id, value)?.let { log(it) }
+        else if (vendorReadActive) {
+            val hex = value.take(64).joinToString(" ") { "%02X".format(it.toInt() and 0xff) }
+            log("Resposta 0x$id: ${value.size} bytes; HEX: $hex" + if (value.size > 64) " (truncado)" else "")
+        } else StandardGattDecoder.decode(id, value)?.let { log(it) }
         if (readSequence.complete(characteristic)) readNext(connection)
     }
 
@@ -329,6 +337,11 @@ class BleDiagnosticActivity : Activity() {
                             ch.properties and BluetoothGattCharacteristic.PROPERTY_READ != 0)
                     }.sortedBy { GattReadPolicy.order(it.service.uuid, it.uuid) }
                     readButton.isEnabled = readQueue.isNotEmpty()
+                    vendorReadQueue = vendorServices.flatMap { it.characteristics }
+                        .filter { it.properties and BluetoothGattCharacteristic.PROPERTY_READ != 0 }
+                        .take(8)
+                    vendorReadButton.isEnabled = vendorReadQueue.isNotEmpty()
+                    log("Leituras proprietárias disponíveis sob autorização: ${vendorReadQueue.size}.")
                     log("Leituras padronizadas disponíveis: " + readQueue.size + ". Use o botão para autorizar.")
                 } else {
                     readQueue = emptyList()
@@ -501,6 +514,30 @@ class BleDiagnosticActivity : Activity() {
             styleButton(this)
         }
         connectionActions.addView(readButton)
+        vendorReadButton = Button(this).apply {
+            text = "Investigar leituras proprietárias"
+            isEnabled = false
+            setOnClickListener {
+                val connection = gatt ?: return@setOnClickListener
+                if (vendorReadQueue.isEmpty() || connectionState.state != BleConnectionState.State.READY) return@setOnClickListener
+                AlertDialog.Builder(this@BleDiagnosticActivity)
+                    .setTitle("Leitura exploratória")
+                    .setMessage("Ler até 8 características proprietárias com propriedade READ. Nenhum comando de escrita será enviado. Alguns dispositivos podem reagir a leituras. Continuar?")
+                    .setNegativeButton("Cancelar", null)
+                    .setPositiveButton("Ler") { _, _ ->
+                        if (gatt !== connection || !transition(BleConnectionState.Event.READ)) return@setPositiveButton
+                        vendorReadActive = true
+                        readRequested = true
+                        readSequence.start(vendorReadQueue)
+                        readButton.isEnabled = false
+                        vendorReadButton.isEnabled = false
+                        log("Iniciada leitura exploratória autorizada; nenhuma escrita GATT.")
+                        readNext(connection)
+                    }.show()
+            }
+        }
+        styleButton(vendorReadButton)
+        connectionActions.addView(vendorReadButton)
         signalButton = Button(this).apply {
             text = "Medir sinal Bluetooth"
             setOnClickListener {
@@ -813,6 +850,8 @@ class BleDiagnosticActivity : Activity() {
         clearReadTimeout()
         readRequested = false
         readSequence.cancel()
+        vendorReadActive = false
+        vendorReadQueue = emptyList()
         readQueue = emptyList()
         readButton.isEnabled = false
         if (::signalText.isInitialized) signalText.text = "Sinal atual: ainda não medido"
