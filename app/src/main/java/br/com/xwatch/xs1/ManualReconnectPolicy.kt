@@ -6,19 +6,17 @@ package br.com.xwatch.xs1
  */
 class ManualReconnectPolicy {
     private var selectedAddress: String? = null
-    private var blockedByUser = false
 
     fun selected(address: String) {
         selectedAddress = address
-        blockedByUser = false
     }
 
     fun userDisconnected() {
-        blockedByUser = true
+        // A desconexão impede tentativas automáticas, mas permite reconexão manual.
     }
 
     fun available(scanning: Boolean, disconnected: Boolean, deviceStillFound: Boolean): Boolean =
-        selectedAddress != null && !blockedByUser && !scanning && disconnected && deviceStillFound
+        selectedAddress != null && !scanning && disconnected && deviceStillFound
 
-    fun address(): String? = if (blockedByUser) null else selectedAddress
+    fun address(): String? = selectedAddress
 }
