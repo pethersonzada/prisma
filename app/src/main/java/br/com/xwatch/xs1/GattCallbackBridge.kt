@@ -14,10 +14,15 @@ class GattCallbackBridge(
     private val handler: Handler,
     private val connectionChanged: (BluetoothGatt, Int, Int) -> Unit,
     private val servicesDiscovered: (BluetoothGatt, Int) -> Unit,
-    private val characteristicRead: (BluetoothGatt, BluetoothGattCharacteristic, ByteArray, Int) -> Unit
+    private val characteristicRead: (BluetoothGatt, BluetoothGattCharacteristic, ByteArray, Int) -> Unit,
+    private val rssiRead: (BluetoothGatt, Int, Int) -> Unit
 ) : BluetoothGattCallback() {
     override fun onConnectionStateChange(gatt: BluetoothGatt, status: Int, newState: Int) {
         handler.post { connectionChanged(gatt, status, newState) }
+    }
+
+    override fun onReadRemoteRssi(gatt: BluetoothGatt, rssi: Int, status: Int) {
+        handler.post { rssiRead(gatt, rssi, status) }
     }
 
     override fun onServicesDiscovered(gatt: BluetoothGatt, status: Int) {
