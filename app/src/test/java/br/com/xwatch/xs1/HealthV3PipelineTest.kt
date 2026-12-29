@@ -58,4 +58,12 @@ class HealthV3PipelineTest {
         pipeline.first()
         assertEquals(HealthV3Pipeline.Next.Done(0),pipeline.receive(reply(5,1,ByteArray(4))))
     }
+    @Test fun sportSummaryUsesExactHeaderAndRecordWidth(){
+        val h=ByteArray(20).apply{this[1]=0xEA.toByte();this[2]=7;this[3]=12;this[4]=29;this[5]=60;this[7]=5;this[8]=100;this[16]=50}
+        val block=IdoHealthV3.Block(IdoHealthV3.Type.SPORT,2,h,ByteArray(20))
+        val result=IdoHealthV3.sport(block)
+        assertEquals(70,result.coveredMinutes)
+        assertEquals(100L,result.steps);assertEquals(50L,result.meters)
+        assertThrows(IllegalArgumentException::class.java){IdoHealthV3.sport(block.copy(data=ByteArray(19)))}
+    }
 }

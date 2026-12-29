@@ -358,6 +358,12 @@ class BleSession(context: Context) {
     }
 
     private fun startControl(packet: ByteArray) {
+        require(packet.contentEquals(IdoControlProtocol.findWatch(true)) || packet.contentEquals(IdoControlProtocol.findWatch(false)) ||
+            (packet.size==9 && packet[0]==3.toByte() && packet[1]==2.toByte() && packet[2]==0.toByte() &&
+                packet[3] in byteArrayOf(0xAA.toByte(),0x55) && packet[4]==0.toByte() && packet[5].toInt() in 0..23 &&
+                packet[6].toInt() in 0..59 && packet[7].toInt() in 0..127 && packet[8]==0.toByte())) {
+            "Controle fora da lista autorizada"
+        }
         val connection = gatt
         if (connection == null || !idoChannels || idoActive || connectionState.state != BleConnectionState.State.READY) {
             controlMessage = "Conecte o relógio e aguarde a operação atual."
@@ -369,7 +375,7 @@ class BleSession(context: Context) {
         startIdo(connection)
     }
 
-    private fun startHealthProbe(connection: BluetoothGatt, full: Boolean = false) {
+    private fun startHealthProbe(connection: BluetoothGatt, types: List<IdoHealthV3.Type>? = null) {
         if (gatt !== connection || !idoChannels || !idoBulkChannel || idoActive ||
             connectionState.state != BleConnectionState.State.READY) return
         val address = currentAddress ?: return
@@ -382,13 +388,15 @@ class BleSession(context: Context) {
         healthSequence = sequence
         healthProbe = IdoHealthV3.Receiver()
         healthReply = null
-        healthPipeline = if(full) HealthV3Pipeline({ ++settingSequence and 65535 }) { type,samples ->
+        healthPipeline = if(types!=null) HealthV3Pipeline({ ++settingSequence and 65535 },types,{day->
+            check(localData { commitSport(address,day);true } == true){"Persistência esportiva falhou"}
+        }) { type,samples ->
             check(localData { commitBlock(address,type,samples,0,null); true } == true) { "Persistência falhou" }
         } else null
         healthChunks = IdoHealthV3.chunks(healthPipeline?.first() ?: IdoHealthV3.sizes(sequence,offsets))
         healthWritten = 0
         healthTotal = null
-        healthMessage = if(full) "Sincronização experimental FC/SpO₂/estresse; offsets ficam em zero." else "Consultando tamanho; nenhum registro ou offset será alterado."
+        healthMessage = if(types!=null) "Sincronização v3 experimental; offsets ficam em zero." else "Consultando tamanho; nenhum registro ou offset será alterado."
         startIdo(connection)
     }
 
@@ -957,7 +965,7 @@ class BleSession(context: Context) {
                         (BluetoothGattCharacteristic.PROPERTY_WRITE or BluetoothGattCharacteristic.PROPERTY_WRITE_NO_RESPONSE) != 0 &&
                         notifyCharacteristic(connection, IdoDeviceInfo.BULK_NOTIFY) != null
                     updateWatchSummary()
-                    if (idoChannels) autoReconnect.ready()
+                    if (idoChannels) handler.postDelayed({ if(gatt===connection && connectionState.canAlertOnLoss)autoReconnect.ready() },60_000)
                     if (idoChannels && currentAddress != null && currentAddress == confirmedAddress) {
                         val time=companionPrefs.getBoolean("time_on_connect",false)
                         val live=companionPrefs.getBoolean("sync_on_connect",false)
@@ -1196,7 +1204,7 @@ class BleSession(context: Context) {
     fun setting(expected: Long, request: IdoSettingsProtocol.Request) = withReady(expected) { startSetting(it,request) }
     fun control(expected: Long, packet: ByteArray) = withReady(expected) { startControl(packet) }
     fun probe(expected: Long) = withReady(expected) { startHealthProbe(it) }
-    fun syncHealth(expected:Long) = withReady(expected) { startHealthProbe(it,true) }
+    fun syncHealth(expected:Long,types:List<IdoHealthV3.Type>) = withReady(expected) { startHealthProbe(it,types) }
     fun notification(expected:Long,type:Int,title:String,text:String,test:Boolean):Boolean {
         val connection=gatt ?: return false
         val now=android.os.SystemClock.elapsedRealtime()

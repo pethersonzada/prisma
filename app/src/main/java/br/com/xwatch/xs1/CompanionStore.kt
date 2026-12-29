@@ -6,7 +6,7 @@ import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
 
 /** Private on-device database. No export of addresses or health records by default. */
-class CompanionStore(context: Context) : SQLiteOpenHelper(context.applicationContext, "companion.db", null, 2) {
+class CompanionStore(context: Context) : SQLiteOpenHelper(context.applicationContext, "companion.db", null, 3) {
     data class Snapshot(val capturedAt: Long, val steps: Long, val meters: Long, val heartRate: Int?)
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL("CREATE TABLE paired (address TEXT PRIMARY KEY, confirmed_at INTEGER NOT NULL)")
@@ -14,6 +14,7 @@ class CompanionStore(context: Context) : SQLiteOpenHelper(context.applicationCon
         db.execSQL("CREATE TABLE snapshots (address TEXT NOT NULL, captured_at INTEGER NOT NULL, steps INTEGER NOT NULL, meters INTEGER NOT NULL, hr INTEGER, PRIMARY KEY(address,captured_at))")
         db.execSQL("CREATE TABLE sync_offsets (address TEXT NOT NULL, type INTEGER NOT NULL, offset_bytes INTEGER NOT NULL CHECK(offset_bytes >= 0), PRIMARY KEY(address,type))")
         addProductTables(db)
+        addSportTable(db)
     }
     private fun addProductTables(db: SQLiteDatabase) {
         db.execSQL("CREATE TABLE IF NOT EXISTS alarms (slot INTEGER PRIMARY KEY, label TEXT NOT NULL, hour INTEGER NOT NULL, minute INTEGER NOT NULL, days INTEGER NOT NULL, enabled INTEGER NOT NULL)")
@@ -21,8 +22,13 @@ class CompanionStore(context: Context) : SQLiteOpenHelper(context.applicationCon
         db.execSQL("CREATE TABLE IF NOT EXISTS notification_apps (package TEXT PRIMARY KEY)")
         db.execSQL("CREATE TABLE IF NOT EXISTS metrics (address TEXT NOT NULL, type INTEGER NOT NULL, date TEXT NOT NULL, second INTEGER NOT NULL, value INTEGER NOT NULL, PRIMARY KEY(address,type,date,second,value))")
     }
+    private fun addSportTable(db:SQLiteDatabase){
+        db.execSQL("CREATE TABLE IF NOT EXISTS sport_days (address TEXT NOT NULL,date TEXT NOT NULL,covered INTEGER NOT NULL,steps INTEGER NOT NULL,meters INTEGER NOT NULL,PRIMARY KEY(address,date))")
+    }
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
-        if (oldVersion == 1 && newVersion == 2) addProductTables(db) else error("Migration not defined: $oldVersion to $newVersion")
+        require(oldVersion in 1..2 && newVersion==3)
+        if(oldVersion==1)addProductTables(db)
+        addSportTable(db)
     }
     fun confirmPair(address: String) {
         writableDatabase.insertWithOnConflict("paired", null, ContentValues().apply {
@@ -69,6 +75,7 @@ class CompanionStore(context: Context) : SQLiteOpenHelper(context.applicationCon
             db.delete("snapshots", "address=?", arrayOf(address))
             db.delete("sync_offsets", "address=?", arrayOf(address))
             db.delete("metrics", "address=?", arrayOf(address))
+            db.delete("sport_days","address=?",arrayOf(address))
             db.setTransactionSuccessful()
         } finally { db.endTransaction() }
     }
@@ -120,6 +127,22 @@ class CompanionStore(context: Context) : SQLiteOpenHelper(context.applicationCon
             }
             if(nextOffset!=null) check(db.insertWithOnConflict("sync_offsets",null,ContentValues().apply{
                 put("address",address);put("type",type.id);put("offset_bytes",nextOffset)
+            },SQLiteDatabase.CONFLICT_REPLACE)>=0)
+            db.setTransactionSuccessful()
+        }finally{db.endTransaction()}
+    }
+    data class StoredSport(val date:String,val covered:Int,val steps:Long,val meters:Long)
+    fun sports(address:String,since:String):List<StoredSport> = readableDatabase.rawQuery(
+        "SELECT date,covered,steps,meters FROM sport_days WHERE address=? AND date>=? ORDER BY date",arrayOf(address,since)
+    ).use{c->buildList{while(c.moveToNext())add(StoredSport(c.getString(0),c.getInt(1),c.getLong(2),c.getLong(3)))}}
+    fun commitSport(address:String,day:IdoHealthV3.SportDay) {
+        val db=writableDatabase
+        db.beginTransaction()
+        try{
+            val old=db.rawQuery("SELECT covered FROM sport_days WHERE address=? AND date=?",arrayOf(address,day.date.toString())).use{if(it.moveToFirst())it.getInt(0) else -1}
+            // Do not replace a later daily observation with an earlier one.
+            if(day.coveredMinutes>=old)check(db.insertWithOnConflict("sport_days",null,ContentValues().apply{
+                put("address",address);put("date",day.date.toString());put("covered",day.coveredMinutes);put("steps",day.steps);put("meters",day.meters)
             },SQLiteDatabase.CONFLICT_REPLACE)>=0)
             db.setTransactionSuccessful()
         }finally{db.endTransaction()}

@@ -90,6 +90,18 @@ object IdoHealthV3 {
             Metric(date,seconds.toInt(),value)
         }
     }
+    data class SportDay(val date:LocalDate,val coveredMinutes:Int,val steps:Long,val meters:Long)
+    /** Header fields of the TOOBUR daily sport summary; exact ten-byte records only. */
+    fun sport(block:Block):SportDay {
+        require(block.type==Type.SPORT && block.header.size>=20 && block.data.size==block.count*10)
+        val h=block.header
+        val date=LocalDate.of(number(h,1,2).toInt(),number(h,3,1).toInt(),number(h,4,1).toInt())
+        require(date.year in 2018..2036)
+        val interval=number(h,7,1)
+        val covered=number(h,5,2)+block.count*interval
+        require(covered in 0..1440 && (block.count==0 || interval>0)){"Intervalo esportivo inválido"}
+        return SportDay(date,covered.toInt(),number(h,8,4),number(h,16,4))
+    }
     class Receiver {
         private var partial = byteArrayOf()
         fun feed(packet: ByteArray): ByteArray? {

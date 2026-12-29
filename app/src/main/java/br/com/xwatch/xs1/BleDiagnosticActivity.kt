@@ -162,7 +162,7 @@ class BleDiagnosticActivity : Activity() {
         button(parent,"Atualizar atividade",true,{it.ready && it.ido}){query(IdoQueries.Query.LIVE_DATA)}
         chart=HealthChart(this).apply { background=box();parent.addView(this,LinearLayout.LayoutParams(-1,dp(180)).apply{bottomMargin=dp(12)}) }
         button(parent,"Período: Hoje / 7 dias / 30 dias"){AlertDialog.Builder(this).setItems(arrayOf("Hoje","7 dias","30 dias")){_,i->period=listOf(1,7,30)[i];renderHistory()}.show()}
-        button(parent,"Selecionar métrica"){AlertDialog.Builder(this).setItems(arrayOf("Passos (instantâneo)","Distância (instantâneo)","FC (instantâneo)","FC (v3 experimental)","SpO₂ (v3 experimental)","Estresse (v3 experimental)")){_,i->metric=i;renderHistory()}.show()}
+        button(parent,"Selecionar métrica"){AlertDialog.Builder(this).setItems(arrayOf("Passos (instantâneo)","Distância (instantâneo)","FC (instantâneo)","FC (v3 experimental)","SpO₂ (v3 experimental)","Estresse (v3 experimental)","Passos (v3 experimental)","Distância (v3 experimental)")){_,i->metric=i;renderHistory()}.show()}
         historyView=card(parent,"Resumo do período","Nenhuma consulta salva.")
         button(parent,"Exportar histórico CSV"){exportHealth(false)}
         button(parent,"Exportar histórico JSON"){exportHealth(true)}
@@ -174,11 +174,17 @@ class BleDiagnosticActivity : Activity() {
             val epoch=state.epoch
             confirm("Histórico v3","Consultar tamanho sem alterar offsets?"){session.probe(epoch)}
         }
-        button(parent,"Sincronizar FC / SpO₂ / estresse (experimental)",false,{it.ready && it.bulk}){
-            val e=state.epoch;confirm("Sincronização v3","Executar START/STOP dos três tipos com parser estrito. Dados podem ser incompatíveis; offsets ficam em zero."){session.syncHealth(e)}
+        button(parent,"Sincronizar histórico v3 (experimental)",false,{it.ready && it.bulk}){
+            val e=state.epoch
+            val types=listOf(IdoHealthV3.Type.HR,IdoHealthV3.Type.SPO2,IdoHealthV3.Type.PRESSURE,IdoHealthV3.Type.SPORT)
+            val labels=types.map{it.label}.toTypedArray()
+            val chosen=BooleanArray(types.size){true}
+            AlertDialog.Builder(this).setTitle("Tipos de histórico").setMultiChoiceItems(labels,chosen){_,i,on->chosen[i]=on}
+                .setPositiveButton("Continuar"){_,_->val selected=types.filterIndexed{i,_->chosen[i]};if(selected.isNotEmpty())confirm("Sincronização v3","Offsets permanecem em zero. Dados podem ser incompatíveis; nenhuma estimativa será criada."){session.syncHealth(e,selected)}}
+                .setNegativeButton("Cancelar",null).show()
         }
         button(parent,"Diagnóstico HEX local de saúde"){val on=prefs.getBoolean("raw_health_diagnostic",false);confirm("Diagnóstico local","Pode conter registros pessoais. ${if(on)"Desativar?" else "Ativar no logcat, sem exportar automaticamente?"}"){prefs.edit().putBoolean("raw_health_diagnostic",!on).apply()}}
-        card(parent,"Sono, atividade histórica, esporte e natação","Formatos ainda não homologados; não são estimados.")
+        card(parent,"Sono, atividade detalhada e natação","Formatos ainda não homologados; não são estimados.")
     }
     private fun historyDate() = java.time.LocalDate.now().minusDays((period-1).toLong())
     private fun historyRows():Pair<List<CompanionStore.Snapshot>,List<CompanionStore.StoredMetric>> {
@@ -192,28 +198,31 @@ class BleDiagnosticActivity : Activity() {
     private fun renderHistory() {
         if(!::session.isInitialized)return
         val (rows,synced)=historyRows()
-        val names=listOf("Passos • instantâneo","Distância (m) • instantâneo","FC (bpm) • instantâneo","FC • v3 experimental","SpO₂ • v3 experimental","Estresse • v3 experimental")
+        val names=listOf("Passos • instantâneo","Distância (m) • instantâneo","FC (bpm) • instantâneo","FC • v3 experimental","SpO₂ • v3 experimental","Estresse • v3 experimental","Passos • v3 experimental","Distância (m) • v3 experimental")
         val groups=if(metric<3)rows.groupBy{java.time.Instant.ofEpochMilli(it.capturedAt).atZone(java.time.ZoneId.systemDefault()).toLocalDate().toString()}
             .mapValues{(_,v)->when(metric){0->listOf(v.first().steps.toFloat());1->listOf(v.first().meters.toFloat());else->v.mapNotNull{it.heartRate?.toFloat()}}}
-        else synced.filter{it.type==listOf(3,1,2)[metric-3]}.groupBy{it.date}.mapValues{(_,v)->v.map{it.value.toFloat()}}
+        else if(metric<6) synced.filter{it.type==listOf(3,1,2)[metric-3]}.groupBy{it.date}.mapValues{(_,v)->v.map{it.value.toFloat()}}
+        else sportRows().associate{row->row.date to listOf(if(metric==6)row.steps.toFloat() else row.meters.toFloat())}
         val valid=groups.filterValues{it.isNotEmpty()}.toSortedMap()
         chart?.label=names[metric]
         chart?.points=valid.map{(day,values)->HealthChart.Point(day.takeLast(5),values.average().toFloat())}
         val values=valid.values.flatten()
         historyView?.text=if(values.isEmpty())"Nenhuma amostra desta série no período." else {
-            val summary=if(metric>=2)"Mín ${values.minOrNull()?.toInt()} • Média ${values.average().toInt()} • Máx ${values.maxOrNull()?.toInt()}" else "Último valor ${valid.values.last().last().toLong()}"
+            val summary=if(metric in 2..5)"Mín ${values.minOrNull()?.toInt()} • Média ${values.average().toInt()} • Máx ${values.maxOrNull()?.toInt()}" else "Último valor ${valid.values.last().last().toLong()}"
             "$summary\n${valid.size} dias com observações • ${if(metric<3)"consultas instantâneas" else "dados v3 experimentais"}"
         }
     }
+    private fun sportRows():List<CompanionStore.StoredSport> = try{state.address?.let{store.sports(it,historyDate().toString())}.orEmpty()}catch(_:Exception){emptyList()}
     private fun exportHealth(json:Boolean) {
         val (rows,synced)=historyRows()
         val records=buildList<JSONObject>{
             rows.forEach{r->add(JSONObject().put("source","instantaneo").put("timestamp_ms",r.capturedAt).put("steps",r.steps).put("meters",r.meters).put("hr",r.heartRate ?: JSONObject.NULL))}
             synced.forEach{r->add(JSONObject().put("source","v3_experimental").put("type",r.type).put("date",r.date).put("second",r.second).put("value",r.value))}
+            sportRows().forEach{r->add(JSONObject().put("source","v3_esporte").put("type",8).put("date",r.date).put("steps",r.steps).put("meters",r.meters).put("covered_minutes",r.covered))}
         }
         if(json)shareSession("application/json",org.json.JSONArray(records).toString(2))
         else {
-            val fields=listOf("source","timestamp_ms","steps","meters","hr","type","date","second","value")
+            val fields=listOf("source","timestamp_ms","steps","meters","hr","type","date","second","value","covered_minutes")
             shareSession("text/csv",fields.joinToString(",")+"\n"+records.joinToString("\n"){r->fields.joinToString(","){k->if(r.isNull(k))"" else r.optString(k,"")}})
         }
     }
