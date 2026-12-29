@@ -82,17 +82,10 @@ class BleDiagnosticActivity : Activity() {
         clearReadTimeout()
         readRequested = false
         readSequence.cancel()
-        readQueue = emptyList()
-        readButton.isEnabled = false
-        if (!transition(BleConnectionState.Event.FINISH_READ))
-            transition(BleConnectionState.Event.DISCONNECT)
-        try { connection.disconnect() } catch (_: SecurityException) {
-            if (gatt === connection) {
-                gatt = null
-                transition(BleConnectionState.Event.CLOSED)
-                updateReconnectButton()
-            }
-            closeGatt(connection)
+        if (gatt !== connection) return
+        if (transition(BleConnectionState.Event.FINISH_READ)) {
+            readButton.isEnabled = readQueue.isNotEmpty()
+            log("Sessão BLE mantida. Você pode repetir as leituras ou desconectar manualmente.")
         }
     }
     private fun readNext(connection: BluetoothGatt) {
