@@ -4,7 +4,7 @@ import java.io.ByteArrayOutputStream
 
 /** Offline, read-only summary of Android btsnoop HCI capture files. */
 object HciCaptureAnalyzer {
-    data class Traffic(val packets: Int, val bytes: Long, val largest: Int, val healthHeaders: Int, val configHeaders: Int)
+    data class Traffic(val packets: Int, val bytes: Long, val largest: Int, val healthHeaders: Int, val configHeaders: Int, val markers: Set<String> = emptySet())
     data class ServerSummary(
         val remote: Boolean,
         val handles: Map<String, Int>,
@@ -33,19 +33,22 @@ object HciCaptureAnalyzer {
                     append(if (server.remote) "Servidor GATT remoto\n" else "Servidor GATT local\n")
                     server.handles.toSortedMap().forEach { (key, count) -> append("Handle $key: $count\n") }
                     server.uuids.toSortedMap().forEach { (handle, uuid) -> append("$handle = $uuid\n") }
-                    server.traffic.toSortedMap().forEach { (key, t) ->
+                    server.traffic.entries.sortedWith(compareByDescending<Map.Entry<String,Traffic>> { it.value.bytes }.thenBy { it.key }).forEach { (key, t) ->
                         val handle = key.substringBefore(" /")
                         val uuid = server.uuids[handle]
                         val normal = uuid in setOf("0x0AF6", "0x0AF7", "00000af600001000800000805f9b34fb", "00000af700001000800000805f9b34fb")
                         val classification = when {
                             t.healthHeaders > 0 -> "cabeçalho de saúde v3 observado"
+                            t.markers.any { it in setOf("DFU","OTA","FIRMWARE") } -> "pista textual OTA/DFU; não confirmado"
+                            t.markers.any { it in setOf("WATCHFACE","DIAL") } -> "pista textual de mostrador; não confirmado"
                             t.configHeaders > 0 && t.bytes < 1024 -> "controle candidato"
                             t.bytes >= 1024 || t.packets >= 20 -> if (normal) "volume alto no canal normal" else "transferência candidata fora do canal normal (ou UUID desconhecido)"
                             else -> "sem classificação"
                         }
-                        append("Tráfego $key: ${t.packets} PDUs, ${t.bytes} bytes de valor, máximo ${t.largest}; $classification\n")
+                        append("Tráfego $key: ${t.packets} PDUs, ${t.bytes} bytes de valor, média ${if(t.packets>0)t.bytes/t.packets else 0}, máximo ${t.largest}; $classification; marcadores ${t.markers.sorted().joinToString(",").ifEmpty{"nenhum"}}\n")
                     }
                 }
+                append("ACK ATT de escrita na conexão: ${connection.att[0x13] ?: 0} (não é confirmação de mostrador).\n")
                 append("Fragmentos sem contexto ou PDUs descartadas: ${connection.discarded}\n")
                 append("Respostas Read By Type sem requisição correspondente: ${connection.uncorrelatedReadByType}\n")
             }
@@ -78,9 +81,13 @@ object HciCaptureAnalyzer {
             val cmd = if (v3) le16(pdu, 15) else -1
             val legacyConfig = n >= 2 && u8(pdu, 7) in setOf(2,3,4,6)
             val old = traffic[key] ?: Traffic(0,0,0,0,0)
+            // Only bounded literal protocol hints, never arbitrary printable text from health/notifications.
+            val ascii = pdu.copyOfRange(7,minOf(pdu.size,7+512)).toString(Charsets.US_ASCII).uppercase(java.util.Locale.ROOT)
+            val markers = setOf("DFU","OTA","FIRMWARE","WATCHFACE","DIAL","NRF52","RTL8762","GR5515","APOLLO3")
+                .filter { Regex("(?<![A-Z0-9])"+it+"(?![A-Z0-9])").containsMatchIn(ascii) }.toSet()
             traffic[key] = Traffic(old.packets + 1, old.bytes + n, maxOf(old.largest,n),
                 old.healthHeaders + if (cmd in setOf(4,5)) 1 else 0,
-                old.configHeaders + if (cmd == 9 || legacyConfig) 1 else 0)
+                old.configHeaders + if (cmd == 9 || legacyConfig) 1 else 0, old.markers + markers)
         }
         fun summary() = ServerSummary(remote, handles.toMap(), uuids.toMap(), traffic.toMap())
     }
