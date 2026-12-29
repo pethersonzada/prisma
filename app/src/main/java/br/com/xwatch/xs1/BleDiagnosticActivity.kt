@@ -249,7 +249,11 @@ class BleDiagnosticActivity : Activity() {
         private fun handleServicesDiscovered(connection: BluetoothGatt, status: Int) {
                 if (gatt !== connection) return
                 clearConnectionTimeout()
-                if (status == BluetoothGatt.GATT_SUCCESS) {
+                if (status == BluetoothGatt.GATT_SUCCESS && connection.services.isEmpty()) {
+                    log("Descoberta GATT retornou zero serviços. Encerrando sessão incompleta.")
+                }
+                val discovered = status == BluetoothGatt.GATT_SUCCESS && connection.services.isNotEmpty()
+                if (discovered) {
                     if (!transition(BleConnectionState.Event.SERVICES_READY)) return
                     log("Serviços GATT: " + connection.services.size)
                     connection.services.forEach { service ->
@@ -284,7 +288,7 @@ class BleDiagnosticActivity : Activity() {
                     log("Capacidades identificadas não comprovam protocolo, autenticação nem acesso ao firmware.")
                     log("Apenas metadados. Nenhuma leitura de valor ou escrita realizada.")
                 } else log("Falha ao descobrir serviços: " + status)
-                if (status == BluetoothGatt.GATT_SUCCESS) {
+                if (discovered) {
                     readQueue = connection.services.flatMap { it.characteristics }.filter { ch ->
                         GattReadPolicy.allows(ch.service.uuid, ch.uuid,
                             ch.properties and BluetoothGattCharacteristic.PROPERTY_READ != 0)
