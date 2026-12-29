@@ -14,12 +14,12 @@ class ManualReconnectPolicyTest {
         assertFalse(policy.available(false, true, false))
     }
 
-    @Test fun manualDisconnectBlocksRetryUntilNewSelection() {
+    @Test fun manualDisconnectAllowsExplicitReconnect() {
         val policy = ManualReconnectPolicy()
         policy.selected("AA:BB")
         policy.userDisconnected()
-        assertNull(policy.address())
-        assertFalse(policy.available(false, true, true))
+        assertEquals("AA:BB", policy.address())
+        assertTrue(policy.available(false, true, true))
         policy.selected("CC:DD")
         assertEquals("CC:DD", policy.address())
         assertTrue(policy.available(false, true, true))
