@@ -4,24 +4,23 @@ on:
   workflow_dispatch:
     inputs:
       confirmation:
-        description: 'Digite PUBLICAR para confirmar'
-        required: true
-        type: string
-      version:
-        description: "Versão sem v (ex.: 0.1.0-beta.1 ou 1.0.0)"
-        required: true
-        type: string
-      version_code:
-        description: "Número inteiro crescente do Android"
+        description: 'Digite PUBLICAR para confirmar uma release pública'
         required: true
         type: string
       channel:
-        description: "Canal de distribuição"
-        required: true
+        description: 'Canal da release'
         type: choice
-        options:
-          - experimental
-          - stable
+        required: true
+        default: experimental
+        options: [experimental, stable]
+      version_name:
+        description: 'Versão do canal (ex.: 0.1.0-beta.1 ou 0.1.0)'
+        required: true
+        type: string
+      version_code:
+        description: 'VersionCode crescente'
+        required: true
+        type: string
 
 permissions:
   contents: read
@@ -37,7 +36,7 @@ jobs:
       - name: Validar versão e canal
         env:
           CONFIRMATION: ${{ inputs.confirmation }}
-          VERSION: ${{ inputs.version }}
+          VERSION: ${{ inputs.version_name }}
           CODE: ${{ inputs.version_code }}
           CHANNEL: ${{ inputs.channel }}
         run: |
