@@ -2,13 +2,14 @@ package br.com.xwatch.xs1
 
 /** Offline, read-only summary of Android btsnoop HCI capture files. */
 object HciCaptureAnalyzer {
-    data class Summary(val records: Int, val acl: Int, val att: Map<Int, Int>, val handles: Map<String, Int>) {
+    data class Summary(val records: Int, val acl: Int, val att: Map<Int, Int>, val handles: Map<String, Int>, val uuids: Map<String, String>) {
         fun display(): String = buildString {
             append("Registros HCI: $records; pacotes ACL: $acl\n")
             att.toSortedMap().forEach { (opcode, count) ->
                 append("Opcode ATT 0x%02X: %d\n".format(opcode, count))
             }
             handles.toSortedMap().forEach { (key, count) -> append("Handle $key: $count\n") }
+            uuids.toSortedMap().forEach { (handle, uuid) -> append("$handle = $uuid\n") }
             append("Somente pacotes ATT completos em ACL são contabilizados.\n")
             append("Nenhum endereço, chave ou payload é exibido.")
         }
@@ -30,6 +31,7 @@ object HciCaptureAnalyzer {
         var acl = 0
         val att = sortedMapOf<Int, Int>()
         val handles = sortedMapOf<String, Int>()
+        val uuids = sortedMapOf<String, String>()
         while (pos < bytes.size) {
             require(bytes.size - pos >= 24 && records < 100_000) { "Captura incompleta ou excessiva" }
             val original = be32(bytes, pos)
@@ -49,6 +51,22 @@ object HciCaptureAnalyzer {
                     le16(bytes, start + 5) <= payload - 4) {
                     val opcode = bytes[start + 9].toInt() and 255
                     att[opcode] = (att[opcode] ?: 0) + 1
+                    if (opcode == 5 && le16(bytes, start + 5) >= 2) {
+                        val format = bytes[start + 10].toInt() and 255
+                        val width = if (format == 1) 4 else if (format == 2) 18 else 0
+                        val size = le16(bytes, start + 5)
+                        if (width > 0 && (size - 2) % width == 0) {
+                            var i = start + 11
+                            val end = start + 9 + size
+                            while (i + width <= end && i + width <= start + n) {
+                                val handle = "0x%04X".format(le16(bytes, i))
+                                val uuid = if (format == 1) "0x%04X".format(le16(bytes, i + 2))
+                                    else (15 downTo 0).joinToString("") { "%02x".format(bytes[i + 2 + it].toInt() and 255) }
+                                uuids[handle] = uuid
+                                i += width
+                            }
+                        }
+                    }
                     if (opcode in setOf(0x0A, 0x12, 0x1B, 0x1D, 0x52) &&
                         le16(bytes, start + 5) >= 3 && n >= 12) {
                         val key = "0x%04X / opcode 0x%02X".format(le16(bytes, start + 10), opcode)
@@ -58,6 +76,6 @@ object HciCaptureAnalyzer {
             }
             pos = start + n
         }
-        return Summary(records, acl, att, handles)
+        return Summary(records, acl, att, handles, uuids)
     }
 }
