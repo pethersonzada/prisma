@@ -15,6 +15,8 @@ Este documento é um checklist de liberação. CI aprovado não substitui testes
 - [ ] Permissões Bluetooth concedidas e negadas sem falha ou travamento.
 - [ ] Busca e conexão ao XS-1 real, descoberta GATT e desconexão.
 - [ ] Leitura autorizada de nome, aparência e bateria sem escrita.
+- [ ] Verificar se o serviço padronizado 0x180A está presente; se estiver, testar mediante autorização explícita fabricante (0x2A29), modelo (0x2A24), revisão de hardware (0x2A27) e revisão de firmware (0x2A26). Registrar características ausentes como não disponíveis, sem presumir suporte.
+- [ ] Confirmar que a ação de leitura não acessa características do serviço desconhecido 0x0AF0 e não realiza escrita, inscrição em notificações ou comandos proprietários.
 - [ ] Reconexão manual após desconectar, pelo menos três ciclos.
 - [ ] Bluetooth desligado durante busca e conexão: aplicativo recupera estado sem travar.
 - [ ] Relatório compartilhado e histórico não expõem endereços nem nomes sensíveis.
