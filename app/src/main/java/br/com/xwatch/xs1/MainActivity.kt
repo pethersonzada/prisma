@@ -168,7 +168,7 @@ class MainActivity : Activity() {
         layout.addView(Button(this).apply {
             text = "Começar conexão Bluetooth"
             styleButton(this, true)
-            setOnClickListener { startActivity(Intent(this@MainActivity, BleDiagnosticActivity::class.java)) }
+            setOnClickListener { if (intent.getBooleanExtra("fromCompanion", false)) finish() else startActivity(Intent(this@MainActivity, BleDiagnosticActivity::class.java)) }
         })
         space(28)
         layout.addView(TextView(this).apply {

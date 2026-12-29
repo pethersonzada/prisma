@@ -102,6 +102,21 @@ class BleDiagnosticActivity : Activity() {
     private val idoSubscribed = mutableSetOf<String>()
     private var idoPendingNotify: String? = null
     private var idoExchange: IdoQueryExchange? = null
+    private var settingRequest: IdoSettingsProtocol.Request? = null
+    private var settingExchange: IdoSettingsProtocol.Exchange? = null
+    private var settingSequence = 0
+    private val attemptedSettings = mutableSetOf<IdoSettingsProtocol.Kind>()
+    private var wakeButton: Button? = null
+    private var hrButton: Button? = null
+    private var quickTime: Button? = null
+    private var quickRefresh: Button? = null
+    private var healthRefresh: Button? = null
+    private var homeMetrics: TextView? = null
+    private var healthMetrics: TextView? = null
+    private var settingsResult: TextView? = null
+    private var wallpaperPreview: android.widget.ImageView? = null
+    private var wallpaperLabel: TextView? = null
+    private var connectedName: String? = null
     private var entryCommand: IdoEntryProtocol.Command? = null
     private var entryExchange: IdoEntryExchange? = null
     private var entrySession = IdoEntrySession()
@@ -109,7 +124,7 @@ class BleDiagnosticActivity : Activity() {
     private var unbindButton: Button? = null
     private var confirmScreenButton: Button? = null
     private var setTimeButton: Button? = null
-    private fun idoOperationLabel() = entryCommand?.label ?: idoSelectedQuery.label
+    private fun idoOperationLabel() = settingRequest?.kind?.label ?: entryCommand?.label ?: idoSelectedQuery.label
     private fun entryLog(message: String) {
         android.util.Log.i("XWatchIdoEntry", message)
         log(message)
@@ -123,6 +138,14 @@ class BleDiagnosticActivity : Activity() {
     private var idoBulkChannel = false
 
     private fun updateWatchSummary() {
+        homeMetrics?.text = buildString {
+            append(connectedName ?: "XWatch Prisma XS-1")
+            append("\n" + (idoBattery?.let { "${it.summary()} (IDO, experimental)" } ?: standardBattery?.let { "$it% (GATT); tensão não consultada" } ?: "Bateria ainda não consultada"))
+            append("\n" + (idoLive?.let { "${it.summary()} (instantâneo, experimental)" } ?: "Atividade ainda não consultada"))
+        }
+        healthMetrics?.text = idoLive?.let {
+            "${it.steps} passos\n${it.meters} m percorridos\nÚltima FC: ${it.lastHeartRate?.let { hr -> "$hr bpm" } ?: "indisponível"}"
+        } ?: "Passos: —\nDistância: —\nÚltima FC: —"
         if (!::watchSummary.isInitialized) return
         watchSummary.text = buildString {
             append(if (idoChannels || connectionState.state == BleConnectionState.State.READY) "Relógio conectado" else "Identificação do relógio")
@@ -147,8 +170,10 @@ class BleDiagnosticActivity : Activity() {
     private val idoTimeout = Runnable {
         val phase = if (idoPhase == 1) "habilitação das notificações" else "confirmação ATT e resposta"
         val message = "Tempo limite IDO ${idoOperationLabel()}: aguardando $phase. Reconecte para evitar callbacks tardios."
-        if (entryCommand != null) entryLog(message) else log(message)
+        if (entryCommand != null || settingRequest != null) entryLog(message) else log(message)
+        val wasSetting = settingRequest != null
         abortTimedOutSession()
+        if (wasSetting) settingsResult?.text = message
     }
 
     private fun abortTimedOutSession() {
@@ -170,7 +195,10 @@ class BleDiagnosticActivity : Activity() {
         idoPendingNotify = null
         idoExchange = null
         entryExchange = null
-        val wasEntry = entryCommand != null
+        val wasEntry = entryCommand != null || settingRequest != null
+        if (settingRequest != null) settingsResult?.text = message
+        settingRequest = null
+        settingExchange = null
         if (!receivedEntryReply) entryCommand?.let(entrySession::transportFailed)
         entryCommand = null
         updateWatchSummary()
@@ -230,7 +258,7 @@ class BleDiagnosticActivity : Activity() {
         }
         idoSubscribed.add(channel)
         val message = "IDO CCCD ${channel.substring(4, 8)} confirmado."
-        if (entryCommand != null) entryLog(message) else log(message)
+        if (entryCommand != null || settingRequest != null) entryLog(message) else log(message)
         enableNextIdoNotification(connection)
     }
 
@@ -241,6 +269,17 @@ class BleDiagnosticActivity : Activity() {
             finishIdo("Canal de envio IDO indisponível."); return
         }
         idoPhase = 2
+        val requested = settingRequest
+        if (requested != null) {
+            val useV3 = requested.kind == IdoSettingsProtocol.Kind.HEART_RATE && IdoDeviceInfo.BULK_NOTIFY in idoSubscribed
+            val sequence = if (useV3) (++settingSequence and 65535) else null
+            val frame = if (sequence != null) IdoSettingsProtocol.heartRate(requested, sequence, System.currentTimeMillis() / 1000)
+                else IdoSettingsProtocol.legacy(requested)
+            if (requested.kind == IdoSettingsProtocol.Kind.HEART_RATE && !useV3) entryLog("FC legado: canal bulk indisponível; intervalo não enviado.")
+            settingExchange = IdoSettingsProtocol.Exchange(requested, sequence, idoSubscribed.toSet(), frame)
+            sendSettingChunk(connection)
+            return
+        }
         val command = entryCommand
         val packet = if (command == null) {
             idoExchange = IdoQueryExchange(idoSelectedQuery, idoSubscribed.toSet())
@@ -270,12 +309,50 @@ class BleDiagnosticActivity : Activity() {
         } catch (_: SecurityException) { finishIdo("Permissão Bluetooth revogada durante consulta IDO.") }
     }
 
+    private fun sendSettingChunk(connection: BluetoothGatt) {
+        val packet = settingExchange?.nextChunk ?: return
+        val target = connection.getService(UUID.fromString(IdoDeviceInfo.SERVICE))
+            ?.getCharacteristic(UUID.fromString(IdoDeviceInfo.WRITE))
+        if (target == null) { finishIdo("Canal de configuração indisponível."); return }
+        try {
+            val started = if (Build.VERSION.SDK_INT >= 33) {
+                connection.writeCharacteristic(target, packet, BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT) == android.bluetooth.BluetoothStatusCodes.SUCCESS
+            } else {
+                target.writeType = BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT
+                @Suppress("DEPRECATION")
+                target.value = packet
+                @Suppress("DEPRECATION")
+                connection.writeCharacteristic(target)
+            }
+            if (!started) { finishIdo("Escrita de configuração não iniciada."); abortTimedOutSession() }
+            else entryLog("Config TX 0AF6: ${IdoQueries.hex(packet)}")
+        } catch (_: SecurityException) { finishIdo("Permissão revogada durante configuração."); abortTimedOutSession() }
+    }
+
+    private fun startSetting(connection: BluetoothGatt, request: IdoSettingsProtocol.Request) {
+        if (gatt !== connection || !idoChannels || idoActive || connectionState.state != BleConnectionState.State.READY ||
+            !attemptedSettings.add(request.kind)) return
+        settingRequest = request
+        settingsResult?.text = "Aguardando resposta do relógio"
+        startIdo(connection)
+    }
+
     private fun onIdoWrite(connection: BluetoothGatt, characteristic: BluetoothGattCharacteristic, status: Int) {
         if (!idoActive || idoConnection !== connection || gatt !== connection || idoPhase != 2 ||
             characteristic.service.uuid.toString() != IdoDeviceInfo.SERVICE ||
             characteristic.uuid.toString() != IdoDeviceInfo.WRITE) return
         if (status != BluetoothGatt.GATT_SUCCESS) {
+            val wasSetting = settingRequest != null
             finishIdo("Falha na escrita IDO: $status")
+            if (wasSetting) abortTimedOutSession()
+        } else if (settingRequest != null) {
+            entryLog("Config TX confirmado pelo Android (ATT).")
+            val exchange = settingExchange ?: return
+            val result = exchange.acknowledge()
+            if (result != null) finishIdo(result)
+            else if (exchange.nextChunk != null) {
+                handler.postDelayed({ if (idoActive && gatt === connection && settingExchange === exchange) sendSettingChunk(connection) }, 25)
+            }
         } else if (entryCommand != null) {
             entryLog("IDO TX confirmado pelo Android (ATT, não confirmação de vínculo).")
             entryExchange?.acknowledge()?.let(::acceptEntryReply)
@@ -290,6 +367,13 @@ class BleDiagnosticActivity : Activity() {
             characteristic.service.uuid.toString() != IdoDeviceInfo.SERVICE) return
         val channel = characteristic.uuid.toString()
         if (channel !in idoSubscribed) return
+        val setting = settingExchange
+        if (setting != null) {
+            if (setting.isRelevant(channel, value) && value.size <= 64) entryLog("Config RX ${channel.substring(4, 8)}: ${IdoQueries.hex(value)}")
+            else entryLog("Config RX ${channel.substring(4, 8)}: ${value.size} bytes (conteúdo omitido)")
+            setting.receive(channel, value)?.let { finishIdo(it) }
+            return
+        }
         val command = entryCommand
         if (command != null) {
             val prefix = value.take(2).map { it.toInt() and 255 }
@@ -346,10 +430,10 @@ class BleDiagnosticActivity : Activity() {
         idoActive = true
         idoPhase = 1
         idoConnection = connection
-        if (!transition(BleConnectionState.Event.READ)) { idoActive = false; idoPhase = 0; idoConnection = null; entryCommand = null; return }
+        if (!transition(BleConnectionState.Event.READ)) { idoActive = false; idoPhase = 0; idoConnection = null; entryCommand = null; settingRequest = null; return }
         handler.postDelayed(idoTimeout, 10_000)
         val message = "IDO ${idoOperationLabel()}: preparando canais de resposta."
-        if (entryCommand != null) entryLog(message) else log(message)
+        if (entryCommand != null || settingRequest != null) entryLog(message) else log(message)
         enableNextIdoNotification(connection)
     }
     private var vendorReadActive = false
@@ -377,6 +461,11 @@ class BleDiagnosticActivity : Activity() {
         entryExchange = null
         entryCommand = null
         entrySession = IdoEntrySession()
+        settingRequest = null
+        settingExchange = null
+        attemptedSettings.clear()
+        settingsResult?.text = "Nenhuma configuração confirmada nesta sessão. Para repetir um controle, reconecte o relógio."
+        connectedName = null
         idoSubscribed.clear()
         idoChannels = false
         idoBulkChannel = false
@@ -459,14 +548,14 @@ class BleDiagnosticActivity : Activity() {
             connectionState.state == BleConnectionState.State.CONNECTING ->
                 "Conectando ao relógio. Aguarde até 20 segundos..."
             connectionState.state == BleConnectionState.State.DISCOVERING ->
-                "Conectado. Identificando serviços Bluetooth..."
+                "Conectado. Preparando sessão..."
             connectionState.state == BleConnectionState.State.READING ->
                 if (signalPending) "Medindo sinal Bluetooth..."
                 else if (idoActive) "Executando ${idoOperationLabel()} pelo protocolo IDO..."
                 else if (vendorReadActive) "Lendo características proprietárias autorizadas..."
                 else "Lendo características GATT padronizadas..."
             connectionState.state == BleConnectionState.State.READY ->
-                "Serviços identificados. Você pode ler os dados básicos."
+                "Relógio conectado"
             else -> "Desconectado. Toque em Buscar relógios para começar."
         }
         val ready = connectionState.state == BleConnectionState.State.READY
@@ -477,6 +566,11 @@ class BleDiagnosticActivity : Activity() {
         unbindButton?.isEnabled = ready && idoChannels && entrySession.canStart(IdoEntryProtocol.Command.UNBIND)
         setTimeButton?.isEnabled = ready && idoChannels && entrySession.canStart(IdoEntryProtocol.Command.SET_TIME)
         confirmScreenButton?.isEnabled = ready && entrySession.binding == IdoEntrySession.Binding.ACK_OBSERVED
+        quickTime?.isEnabled = setTimeButton?.isEnabled == true
+        quickRefresh?.isEnabled = ready && idoChannels
+        healthRefresh?.isEnabled = ready && idoChannels
+        wakeButton?.isEnabled = ready && idoChannels && IdoSettingsProtocol.Kind.WAKE !in attemptedSettings
+        hrButton?.isEnabled = ready && idoChannels && IdoSettingsProtocol.Kind.HEART_RATE !in attemptedSettings
         if (::signalButton.isInitialized) signalButton.isEnabled = ready
         if (::connectionActions.isInitialized) {
             connectionActions.visibility = if (connectionState.state == BleConnectionState.State.DISCONNECTED) android.view.View.GONE else android.view.View.VISIBLE
@@ -1154,7 +1248,176 @@ class BleDiagnosticActivity : Activity() {
             setTextIsSelectable(true)
         }
         diagnosticsPanel.addView(output)
-        setContentView(ScrollView(this).apply { addView(root); applySystemBarInsets() })
+        // Every page is created once and shares this Activity's GATT/session state.
+        // Reparent the existing controls, keeping listeners and callback identities.
+        fun move(view: android.view.View?, destination: LinearLayout) {
+            if (view == null) return
+            (view.parent as? android.view.ViewGroup)?.removeView(view)
+            destination.addView(view, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(8) })
+        }
+        fun page() = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(18), dp(18), dp(18), dp(20))
+        }
+        fun heading(target: LinearLayout, title: String) {
+            target.addView(TextView(this).apply {
+                text = title; textSize = 21f; setTypeface(null, Typeface.BOLD)
+                setTextColor(Color.rgb(19, 43, 60)); setPadding(0, dp(10), 0, dp(10))
+            })
+        }
+        fun card(target: LinearLayout, title: String, initial: String): TextView {
+            heading(target, title)
+            return TextView(this).apply {
+                text = initial; textSize = 17f; setTextColor(Color.rgb(19, 43, 60))
+                setPadding(dp(18), dp(17), dp(18), dp(17))
+                background = GradientDrawable().apply { setColor(Color.WHITE); cornerRadius = dp(16).toFloat() }
+                target.addView(this, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(12) })
+            }
+        }
+        fun action(target: LinearLayout, label: String, enabled: Boolean = true, run: () -> Unit): Button =
+            Button(this).apply {
+                text = label; isEnabled = enabled; styleButton(this)
+                setOnClickListener { run() }
+                target.addView(this, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(8) })
+            }
+        fun getData(query: IdoQueries.Query) {
+            val connection = gatt ?: return
+            if (connectionState.state != BleConnectionState.State.READY || !idoChannels) return
+            AlertDialog.Builder(this).setTitle(query.label)
+                .setMessage("Consultar dados do relógio conectado?")
+                .setNegativeButton("Cancelar", null)
+                .setPositiveButton("Consultar") { _, _ ->
+                    if (gatt === connection && connectionState.state == BleConnectionState.State.READY) {
+                        idoSelectedQuery = query
+                        startIdo(connection)
+                    }
+                }.show()
+        }
+        val home = page()
+        val health = page()
+        val faces = page()
+        val devicePage = page()
+        val advanced = page()
+        heading(home, "Meu relógio")
+        move(statusText, home)
+        homeMetrics = card(home, "Resumo de hoje", "Conecte o relógio para consultar")
+        quickRefresh = action(home, "Atualizar dados", false) {
+            val choices = arrayOf(IdoQueries.Query.DEVICE_INFO, IdoQueries.Query.BATTERY, IdoQueries.Query.LIVE_DATA)
+            AlertDialog.Builder(this).setTitle("Atualizar dados").setItems(choices.map { it.label }.toTypedArray()) { _, index -> getData(choices[index]) }.show()
+        }
+        quickTime = action(home, "Sincronizar horário", false) { setTimeButton?.performClick() }
+        move(reconnectButton, home)
+        heading(home, "Conexão")
+        move(scanButton, home)
+        move(scanControls, home)
+        move(emptyDevices, home)
+        move(devices, home)
+        heading(health, "Atividade instantânea")
+        healthMetrics = card(health, "Dados do relógio", "Passos: —\nDistância: —\nÚltima FC: —")
+        healthRefresh = action(health, "Consultar atividade", false) { getData(IdoQueries.Query.LIVE_DATA) }
+        card(health, "Sono", "Histórico ainda indisponível • depende do sync v3")
+        card(health, "SpO₂", "Histórico ainda indisponível • depende do sync v3")
+        heading(faces, "Personalize seu relógio")
+        wallpaperPreview = android.widget.ImageView(this).apply {
+            scaleType = android.widget.ImageView.ScaleType.CENTER_CROP
+            contentDescription = "Prévia quadrada do mostrador"
+            setBackgroundColor(Color.rgb(19, 43, 60))
+            faces.addView(this, LinearLayout.LayoutParams(dp(200), dp(200)).apply { gravity = android.view.Gravity.CENTER_HORIZONTAL })
+        }
+        wallpaperLabel = card(faces, "Prévia local", "Recorte de referência, resolução do relógio ainda não confirmada.")
+        action(faces, "Escolher imagem da galeria") {
+            try {
+                startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                    type = "image/*"; addCategory(Intent.CATEGORY_OPENABLE)
+                }, 123)
+            } catch (_: Exception) { wallpaperLabel?.text = "Galeria indisponível" }
+        }
+        heading(faces, "Presets locais")
+        listOf("Grafite" to Color.rgb(25, 32, 40), "Oceano" to Color.rgb(0, 84, 112), "Noite violeta" to Color.rgb(58, 33, 92)).forEach { (name, color) ->
+            action(faces, name) {
+                wallpaperPreview?.setImageDrawable(null)
+                wallpaperPreview?.setBackgroundColor(color)
+                wallpaperLabel?.text = "$name • prévia local"
+            }
+        }
+        action(faces, "Enviar ao relógio (aguardando protocolo)", false) {}
+        card(faces, "Transferência", "Envio desabilitado até confirmar formato, canal e ACK em captura real.")
+        heading(devicePage, "Gerenciar relógio")
+        move(connectionActions, devicePage)
+        move(watchSummary, advanced)
+        move(readButton, advanced)
+        move(vendorReadButton, advanced)
+        move(idoButton, advanced)
+        move(signalButton, advanced)
+        move(signalText, advanced)
+        heading(devicePage, "Tela e monitoramento")
+        settingsResult = card(devicePage, "Configurações", "Nenhuma configuração confirmada nesta sessão. Para repetir um controle, reconecte o relógio.")
+        fun chooseSetting(kind: IdoSettingsProtocol.Kind) {
+            val connection = gatt ?: return
+            if (connectionState.state != BleConnectionState.State.READY || !idoChannels) return
+            fun confirm(enabled: Boolean, interval: Int) {
+                AlertDialog.Builder(this).setTitle(kind.label)
+                    .setMessage("Aplicar ${if (enabled) "ativado" else "desativado"} no seu relógio? Compatibilidade experimental. FC por canal legado não define intervalo.")
+                    .setNegativeButton("Cancelar", null)
+                    .setPositiveButton("Aplicar") { _, _ -> startSetting(connection, IdoSettingsProtocol.Request(kind, enabled, interval)) }.show()
+            }
+            AlertDialog.Builder(this).setTitle(kind.label).setItems(arrayOf("Ativar", "Desativar")) { _, choice ->
+                if (kind == IdoSettingsProtocol.Kind.HEART_RATE && choice == 0 && idoBulkChannel) {
+                    val intervals = IdoSettingsProtocol.intervals
+                    AlertDialog.Builder(this).setTitle("Intervalo")
+                        .setItems(intervals.map { if (it == 255) "Inteligente" else "$it s" }.toTypedArray()) { _, index -> confirm(true, intervals[index]) }.show()
+                } else confirm(choice == 0, 300)
+            }.show()
+        }
+        wakeButton = action(devicePage, "Levantar pulso para acender", false) { chooseSetting(IdoSettingsProtocol.Kind.WAKE) }
+        hrButton = action(devicePage, "Monitoramento contínuo de FC", false) { chooseSetting(IdoSettingsProtocol.Kind.HEART_RATE) }
+        move(alertButton, devicePage)
+        heading(advanced, "Diagnóstico Bluetooth")
+        move(diagnosticsToggle, advanced)
+        move(diagnosticsPanel, advanced)
+        move(toolsToggle, advanced)
+        move(advancedTools, advanced)
+        val shell = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(Color.rgb(247, 249, 252))
+        }
+        val bar = TextView(this).apply {
+            text = "XWatch"; textSize = 24f; setTypeface(null, Typeface.BOLD)
+            setTextColor(Color.rgb(19, 43, 60)); setPadding(dp(18), dp(12), dp(18), dp(12))
+        }
+        shell.addView(bar)
+        val scroll = ScrollView(this)
+        shell.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
+        val nav = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setBackgroundColor(Color.WHITE) }
+        val pages = listOf(home, health, faces, devicePage)
+        val tabs = listOf("Início", "Saúde", "Mostradores", "Dispositivo")
+        val buttons = mutableListOf<Button>()
+        fun showPage(index: Int) {
+            scroll.removeAllViews()
+            scroll.addView(if (index == 4) advanced else pages[index])
+            scroll.scrollTo(0, 0)
+            bar.text = if (index == 4) "Avançado" else "XWatch  /  " + tabs[index]
+            buttons.forEachIndexed { i, b -> b.setTextColor(if (i == index) Color.rgb(0, 111, 122) else Color.rgb(82, 96, 108)) }
+        }
+        action(devicePage, "Avançado") { showPage(4) }
+        action(devicePage, "Atualizações do aplicativo") {
+            startActivity(Intent(this, MainActivity::class.java).putExtra("fromCompanion", true))
+        }
+        action(advanced, "Voltar ao dispositivo") { showPage(3) }
+        tabs.forEachIndexed { i, title ->
+            val button = Button(this).apply {
+                text = title; isAllCaps = false; textSize = 12f; minHeight = dp(60)
+                setPadding(0, 0, 0, 0); setBackgroundColor(Color.WHITE)
+                setOnClickListener { showPage(i) }
+            }
+            buttons.add(button)
+            nav.addView(button, LinearLayout.LayoutParams(0, dp(60), 1f))
+        }
+        shell.addView(nav)
+        showPage(0)
+        setContentView(shell.apply { applySystemBarInsets() })
+        updateWatchSummary()
+        refreshConnectionStatus()
         ContextCompat.registerReceiver(this, bluetoothStateReceiver,
             IntentFilter(BluetoothAdapter.ACTION_STATE_CHANGED), ContextCompat.RECEIVER_EXPORTED)
         receiverRegistered = true
@@ -1365,6 +1628,8 @@ class BleDiagnosticActivity : Activity() {
                 updateReconnectButton()
                 return
             }
+            connectedName = foundNames[address]
+            updateWatchSummary()
             log("Conectando para descobrir serviços: " + address)
             val bond = when (device.bondState) {
                 BluetoothDevice.BOND_BONDED -> "vinculado ao Android"
@@ -1404,6 +1669,22 @@ class BleDiagnosticActivity : Activity() {
     @Deprecated("Compatibilidade com o seletor de documentos")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == 123 && resultCode == RESULT_OK) {
+            try {
+                val uri = data?.data ?: error("Imagem não selecionada")
+                val options = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                contentResolver.openInputStream(uri)?.use { android.graphics.BitmapFactory.decodeStream(it, null, options) }
+                require(options.outWidth > 0 && options.outHeight > 0)
+                val max = maxOf(options.outWidth, options.outHeight)
+                options.inSampleSize = maxOf(1, ((max.toLong() + 1023) / 1024).toInt())
+                options.inJustDecodeBounds = false
+                val bitmap = contentResolver.openInputStream(uri)?.use { android.graphics.BitmapFactory.decodeStream(it, null, options) }
+                    ?: error("Imagem inválida")
+                wallpaperPreview?.setImageBitmap(bitmap)
+                wallpaperLabel?.text = "Imagem selecionada • recorte central apenas local"
+            } catch (_: Exception) { wallpaperLabel?.text = "Não foi possível abrir a imagem." }
+            return
+        }
         if (requestCode == 122 && resultCode == RESULT_OK) {
             try {
                 val uri = data?.data ?: error("Arquivo não selecionado")

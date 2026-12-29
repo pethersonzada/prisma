@@ -15,10 +15,10 @@
             <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/file_paths"/>
         </provider>
         <!-- A tela programática mantém GATT, callbacks e relatório em rotações. -->
-        <activity android:name=".BleDiagnosticActivity" android:exported="false"
-            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize"/>
-        <activity android:name=".MainActivity" android:exported="true">
+        <activity android:name=".BleDiagnosticActivity" android:exported="true"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize">
             <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>
         </activity>
+        <activity android:name=".MainActivity" android:exported="false"/>
     </application>
 </manifest>
