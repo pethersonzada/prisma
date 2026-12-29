@@ -75,6 +75,7 @@ class BleDiagnosticActivity : Activity() {
     private var readQueue = emptyList<BluetoothGattCharacteristic>()
     private lateinit var readButton: Button
     private lateinit var signalButton: Button
+    private lateinit var signalText: TextView
 
 
     private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
@@ -206,7 +207,10 @@ class BleDiagnosticActivity : Activity() {
         ::recordRead,
         { connection, rssi, status ->
             if (gatt === connection) {
-                if (status == BluetoothGatt.GATT_SUCCESS) log("Sinal BLE atual: $rssi dBm.")
+                if (status == BluetoothGatt.GATT_SUCCESS) {
+                    signalText.text = "Sinal atual: $rssi dBm"
+                    log("Sinal BLE atual: $rssi dBm.")
+                }
                 else log("Falha ao medir sinal BLE: código $status.")
             }
         }
@@ -468,6 +472,13 @@ class BleDiagnosticActivity : Activity() {
         }
         styleButton(signalButton)
         connectionActions.addView(signalButton)
+        signalText = TextView(this).apply {
+            text = "Sinal atual: ainda não medido"
+            textSize = 13f
+            setTextColor(Color.rgb(70, 94, 105))
+            setPadding(dp(8), dp(8), dp(8), dp(8))
+        }
+        connectionActions.addView(signalText)
 
         addSpace(18)
         root.addView(TextView(this).apply {
@@ -746,6 +757,7 @@ class BleDiagnosticActivity : Activity() {
         readSequence.cancel()
         readQueue = emptyList()
         readButton.isEnabled = false
+        if (::signalText.isInitialized) signalText.text = "Sinal atual: ainda não medido"
         val connection = gatt ?: return
         transition(BleConnectionState.Event.DISCONNECT)
         gatt = null
