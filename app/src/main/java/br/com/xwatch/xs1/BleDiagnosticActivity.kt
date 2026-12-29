@@ -43,6 +43,7 @@ class BleDiagnosticActivity : Activity() {
     private val timeouts = BleTimeouts({ task, delay -> handler.postDelayed(task, delay) }, { handler.removeCallbacks(it) })
     private val found = linkedMapOf<String, BluetoothDevice>()
     private val foundNames = mutableMapOf<String, String>()
+    private val advertisedCompanyIds = mutableMapOf<String, Set<Int>>()
     private val foundButtons = mutableMapOf<String, Button>()
     private val report = mutableListOf<String>()
     private val maxReportEntries = 500
@@ -198,6 +199,9 @@ class BleDiagnosticActivity : Activity() {
                     log("Permissão Bluetooth revogada durante a busca.")
                     stopScan()
                     return@runOnUiThread
+                }
+                result.scanRecord?.manufacturerSpecificData?.let { data ->
+                    advertisedCompanyIds[address] = (0 until data.size()).map { data.keyAt(it) }.toSet()
                 }
                 val advertisedName = result.scanRecord?.deviceName
                     ?.take(64)?.replace(Regex("[\\p{Cntrl}]"), "?")?.takeIf { it.isNotBlank() }
@@ -918,6 +922,10 @@ class BleDiagnosticActivity : Activity() {
         }
         val device = found[address] ?: return
         reconnectPolicy.selected(address)
+        advertisedCompanyIds[address]?.takeIf { it.isNotEmpty() }?.let { ids ->
+            log("IDs de fabricante BLE anunciados: " + ids.sorted().joinToString(", ") { "0x%04X".format(it) } +
+                " (identificadores de publicidade, não confirmação do fabricante do chip).")
+        }
         updateReconnectButton()
         stopScan()
         try {
