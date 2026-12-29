@@ -74,18 +74,32 @@ object IdoHealthV3 {
         return Block(type,count,frame.copyOfRange(26,26+headerSize),frame.copyOfRange(26+headerSize,frame.size-2))
     }
     data class Metric(val date: LocalDate, val secondOfDay: Int, val value: Int)
-    /** Only unambiguous native 7003, exact 2-byte delta/value records. No heuristic fallback. */
+    /** Exact native 7003 record widths described by the reference; no guessed legacy layout. */
     fun metrics(block: Block): List<Metric> {
         require(block.type in setOf(Type.HR,Type.SPO2,Type.PRESSURE))
-        require(block.header.size == 25 && block.data.size == block.count*2)
+        require(block.header.size in 25..26 && block.count>=0)
         val h=block.header
-        val date=LocalDate.of(number(h,0,2).toInt(),number(h,2,1).toInt(),number(h,3,1).toInt())
-        require(date.year in 2018..2036)
-        var seconds=number(h,4,4)
+        val base=h.size-25
+        val year=number(h,base,2).toInt()
+        require(year in 2018..2036)
+        val date=try { LocalDate.of(year,number(h,base+2,1).toInt(),number(h,base+3,1).toInt()) }
+            catch(_:java.time.DateTimeException){throw IllegalArgumentException("Data v3 inválida")}
+        val start=number(h,base+4,4)
+        require(start in 0..86399)
+        if(block.count==0){require(block.data.isEmpty());return emptyList()}
+        require(block.data.size % block.count==0)
+        val width=block.data.size/block.count
+        require(width in 1..3) { "Largura de amostra não reconhecida" }
+        var seconds=start
         val range=when(block.type) { Type.HR -> 1..250; Type.SPO2 -> 50..100; else -> 0..100 }
         return List(block.count) { i ->
-            seconds += number(block.data,i*2,1)
-            val value=number(block.data,i*2+1,1).toInt()
+            val at=i*width
+            seconds=when(width){
+                1 -> start+i*60L
+                2 -> seconds+number(block.data,at,1)
+                else -> start+number(block.data,at,2)*60L
+            }
+            val value=number(block.data,at+width-1,1).toInt()
             require(seconds in 0..86399 && value in range) { "Amostra fora do layout esperado" }
             Metric(date,seconds.toInt(),value)
         }

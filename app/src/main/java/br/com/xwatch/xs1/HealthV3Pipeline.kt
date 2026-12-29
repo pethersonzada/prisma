@@ -18,6 +18,15 @@ class HealthV3Pipeline(
         require(IdoHealthV3.Type.SPORT !in it || persistSport!=null)
     }
     private var index=0
+    val progress: String get() = when(phase) {
+        Phase.SIZES -> "Consultando histórico"
+        Phase.DONE -> "Histórico atualizado"
+        else -> "Sincronizando ${types[index].label} · ${index+1}/${types.size}"
+    }
+    companion object {
+        // Only types with a strict parser and known persistence layout.
+        val supported = listOf(IdoHealthV3.Type.HR, IdoHealthV3.Type.SPO2, IdoHealthV3.Type.PRESSURE, IdoHealthV3.Type.SPORT)
+    }
     private var expected=sequence()
     private var staged:List<IdoHealthV3.Metric> = emptyList()
     private var stagedSport:IdoHealthV3.SportDay?=null
@@ -35,7 +44,10 @@ class HealthV3Pipeline(
             }
             Phase.START->{
                 val block=IdoHealthV3.block(frame,expected,types[index])
-                if(block.type==IdoHealthV3.Type.SPORT)stagedSport=IdoHealthV3.sport(block) else staged=IdoHealthV3.metrics(block)
+                // A structurally complete, explicitly empty block still needs STOP.
+                if(block.count==0 && block.header.isEmpty() && block.data.isEmpty()) staged=emptyList()
+                else if(block.type==IdoHealthV3.Type.SPORT)stagedSport=IdoHealthV3.sport(block)
+                else staged=IdoHealthV3.metrics(block)
                 request(IdoHealthV3.Operation.STOP)
             }
             Phase.STOP->{

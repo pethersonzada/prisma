@@ -71,6 +71,13 @@ class CompanionStore(context: Context) : SQLiteOpenHelper(context.applicationCon
             put("interval_sec", request.interval); put("result", result); put("updated_at", System.currentTimeMillis())
         }, SQLiteDatabase.CONFLICT_REPLACE)
     }
+    data class RequestedSetting(val enabled: Boolean, val interval: Int, val result: String)
+    fun requestedSettings(address:String): Map<IdoSettingsProtocol.Kind,RequestedSetting> =
+        readableDatabase.rawQuery("SELECT kind,enabled,interval_sec,result FROM settings WHERE address=?", arrayOf(address)).use { c ->
+            buildMap {
+                while(c.moveToNext()) put(IdoSettingsProtocol.Kind.valueOf(c.getString(0)), RequestedSetting(c.getInt(1)!=0,c.getInt(2),c.getString(3)))
+            }
+        }
     fun saveSnapshot(address: String, time: Long, data: IdoQueries.LiveData) {
         val db = writableDatabase
         db.beginTransaction()
@@ -92,6 +99,10 @@ class CompanionStore(context: Context) : SQLiteOpenHelper(context.applicationCon
         readableDatabase.rawQuery("SELECT type,offset_bytes FROM sync_offsets WHERE address=?", arrayOf(address)).use { c ->
             buildMap { while (c.moveToNext()) put(c.getInt(0), c.getLong(1)) }
         }
+    /** Reset cursors only; leave all collected observations intact. */
+    fun resetOffsets(address: String) {
+        writableDatabase.delete("sync_offsets", "address=?", arrayOf(address))
+    }
     fun clearHistory(address: String) {
         val db = writableDatabase
         db.beginTransaction()
