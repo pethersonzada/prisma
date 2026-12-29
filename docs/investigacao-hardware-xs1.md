@@ -46,3 +46,10 @@ Fonte consultada: fork d3nd3/gadgetbridge-veryfit, revisão d331cfd, TooburSuppo
 - CI compila debug e release sem distribuir, além de testes e lint.
 
 Teste físico: autorize BLE, conecte e lembre o dispositivo já vinculado; ative segundo plano e confirme notificação, minimize e retorne; use desconexão manual e verifique cancelamento das tentativas. Teste hora opcional, FC, pulso e alarme primeiro slot; execute consulta 05 e depois o pipeline experimental, observe erros e mantenha captura HCI local. Compare histórico e séries instantâneas, teste exportações e filtro local de notificações, salve/duplique/exporte um mostrador. Siga o roteiro de captura oficial sem OTA.
+
+
+## Checklist de homologação no aplicativo
+
+Em Dispositivo > Avançado, abra o checklist. Cada relógio lembrado tem resultados independentes no SQLite (migração aditiva para versão 4). Registre OK, Falhou ou Pendente somente após observar o efeito físico; a observação técnica selecionada acompanha a exportação JSON/Markdown. Notas livres de até 120 caracteres permanecem exclusivamente no celular. Marcar OK não autoriza comandos, não altera confirmação de notificações nem avança offsets.
+
+Complete primeiro conexão em segundo plano e reconexão, depois horário, levantar pulso, FC contínua, os quatro tipos de saúde v3, notificação de teste e alarme 1. Exporte o relatório antes de investigar uma captura de mostrador. Nenhuma transferência de recurso ou firmware é habilitada pelo checklist.

@@ -1192,8 +1192,14 @@ class BleSession(context: Context) {
             currentAddress ?: confirmedAddress,report.toList(),background
         )
     }
-    fun setActive(value: Boolean) { active = value; if (!active) cancelRetry(); publish() }
-    fun setBackground(value: Boolean) { background = value; if (value) active = true; publish() }
+    fun setActive(value: Boolean) {
+        val changed = active != value
+        active = value
+        if (!active) cancelRetry()
+        else if(changed && retryTask==null) scheduleReconnect()
+        publish()
+    }
+    fun setBackground(value: Boolean) { background = value; if (value) setActive(true) else publish() }
     fun reconnect() { if (state.value.reconnect) reconnectPolicy.address()?.let { inspect(it) } }
     private inline fun withReady(expected: Long, action: (BluetoothGatt) -> Unit) {
         val connection = gatt ?: return

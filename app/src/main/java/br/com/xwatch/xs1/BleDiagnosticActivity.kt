@@ -69,6 +69,10 @@ class BleDiagnosticActivity : Activity() {
     private var filterChannel = "Todos"
     private var filterOpcode = ""
     private var lastCapture = ""
+    private lateinit var validationPanel: LinearLayout
+    private lateinit var validationSummary: TextView
+    private var validationExpanded = false
+    private var validationAddress: String? = null
     private val pages = mutableListOf<LinearLayout>()
     private lateinit var scroll: ScrollView
     private lateinit var nav: LinearLayout
@@ -147,6 +151,7 @@ class BleDiagnosticActivity : Activity() {
         pages[index].alpha=.75f;pages[index].animate().alpha(1f).setDuration(150).start()
         for(i in 0 until nav.childCount)(nav.getChildAt(i) as Button).setTextColor(if(i==index)activeInk else muted)
         if(index==1)renderHistory()
+        if(index==4)renderValidation()
     }
     private fun buildHome(parent:LinearLayout) {
         heading(parent,"Meu relógio")
@@ -346,11 +351,89 @@ class BleDiagnosticActivity : Activity() {
         }
     }
     private fun startBackground() {
+        if(!session.permitted() || (Build.VERSION.SDK_INT>=33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)!=PackageManager.PERMISSION_GRANTED)){log("Permissões de segundo plano indisponíveis.");return}
         try{ContextCompat.startForegroundService(this,Intent(this,XWatchConnectionService::class.java))}
         catch(_:Exception){log("Não foi possível iniciar o serviço de conexão.")}
     }
+    private fun validationEntries():List<PhysicalValidation.Entry> =
+        state.address?.let { store.validation(it) } ?: PhysicalValidation.complete(emptyList())
+    private fun renderValidation() {
+        if(!::validationPanel.isInitialized)return
+        validationAddress=state.address
+        validationPanel.removeAllViews()
+        val records=try{validationEntries()}catch(_:Exception){
+            validationSummary.text="Banco de homologação indisponível."
+            return
+        }
+        validationSummary.text="${records.count{it.status==PhysicalValidation.Status.OK}} OK · ${records.count{it.status==PhysicalValidation.Status.FAILED}} falhou · ${records.count{it.status==PhysicalValidation.Status.PENDING}} pendente"
+        if(validationAddress==null)text(validationPanel,"Conecte ou lembre um relógio para registrar os resultados.",13f,muted)
+        records.forEach { item ->
+            val row=button(validationPanel,"${item.item.label} · ${item.status.label}"){
+                validationAddress?.let { address-> editValidation(address,item) }
+            }
+            row.isEnabled=validationAddress!=null
+            if(item.status!=PhysicalValidation.Status.PENDING)row.setTextColor(activeInk)
+            if(item.observation!=PhysicalValidation.Observation.NONE || item.localNote.isNotBlank())
+                text(validationPanel,item.observation.label + if(item.localNote.isNotBlank()) " · ${item.localNote}" else "",13f,muted)
+        }
+    }
+    private fun editValidation(address:String,entry:PhysicalValidation.Entry) {
+        val layout=column().apply{setPadding(dp(20),dp(12),dp(20),0)}
+        val statuses=PhysicalValidation.Status.entries
+        val observations=PhysicalValidation.Observation.entries
+        text(layout,"Resultado observado",14f,ink,true)
+        val statusPicker=Spinner(this).apply{
+            adapter=ArrayAdapter(this@BleDiagnosticActivity,android.R.layout.simple_spinner_dropdown_item,statuses.map{it.label})
+            setSelection(statuses.indexOf(entry.status))
+        }
+        add(layout,statusPicker)
+        text(layout,"Observação técnica (exportável)",14f,ink,true)
+        val observationPicker=Spinner(this).apply{
+            adapter=ArrayAdapter(this@BleDiagnosticActivity,android.R.layout.simple_spinner_dropdown_item,observations.map{it.label})
+            setSelection(observations.indexOf(entry.observation))
+        }
+        add(layout,observationPicker)
+        val note=EditText(this).apply{
+            hint="Nota local opcional (120 caracteres)"
+            filters=arrayOf(android.text.InputFilter.LengthFilter(120))
+            setSingleLine(true);setText(entry.localNote)
+        }
+        add(layout,note)
+        text(layout,"A nota livre fica no celular. Marcar OK não habilita comandos nem offsets.",12f,muted)
+        AlertDialog.Builder(this).setTitle(entry.item.label).setView(layout)
+            .setNegativeButton("Cancelar",null).setPositiveButton("Salvar"){_,_->
+                if(state.address!=address){log("Dispositivo alterado; homologação não salva.");return@setPositiveButton}
+                try {
+                    store.saveValidation(address,PhysicalValidation.Entry(entry.item,statuses[statusPicker.selectedItemPosition],
+                        observations[observationPicker.selectedItemPosition],PhysicalValidation.note(note.text.toString())))
+                    renderValidation()
+                }catch(_:Exception){log("Não foi possível salvar a homologação.")}
+            }.show()
+    }
+    private fun exportValidation(json:Boolean) {
+        val records=try{validationEntries()}catch(_:Exception){
+            android.widget.Toast.makeText(this,"Banco de homologação indisponível; exportação cancelada.",android.widget.Toast.LENGTH_LONG).show()
+            return
+        }
+        if(json){
+            val reportJson=JSONObject(HardwareInvestigationReport.json(report.joinToString("\n"),BuildConfig.VERSION_NAME,System.currentTimeMillis()))
+            reportJson.put("btsnoop_summary",lastCapture);reportJson.put("health_status",state.sync)
+            reportJson.put("physical_validation",BleReportSanitizer.validationJson(records))
+            shareSession("application/json",reportJson.toString(2))
+        }else shareSession("text/plain","# XWatch XS-1\n\n## Eventos\n"+BleReportSanitizer.sanitize(report.joinToString("\n"))+
+            "\n\n## Saúde v3\n"+state.sync+"\n\n## Captura HCI\n"+lastCapture+
+            "\n\n## Homologação física (declarada pelo usuário)\n"+BleReportSanitizer.validationMarkdown(records))
+    }
     private fun buildAdvanced(parent:LinearLayout) {
         heading(parent,"Avançado")
+        validationSummary=card(parent,"Checklist de homologação física","11 pendentes")
+        button(parent,"Abrir / fechar checklist"){
+            validationExpanded=!validationExpanded
+            validationPanel.visibility=if(validationExpanded)View.VISIBLE else View.GONE
+            if(validationExpanded)renderValidation()
+        }
+        validationPanel=column().apply{visibility=View.GONE}
+        add(parent,validationPanel)
         technical=card(parent,"Sessão GATT","—")
         signal=card(parent,"Sinal","—")
         button(parent,"Medir sinal",false,{it.ready}){session.signal(state.epoch)}
@@ -360,12 +443,12 @@ class BleDiagnosticActivity : Activity() {
             val e=state.epoch;val queries=IdoQueries.Query.entries
             AlertDialog.Builder(this).setItems(queries.map{it.label}.toTypedArray()){_,i->confirm("Consulta IDO","Enviar consulta experimental?"){session.query(e,queries[i])}}.show()
         }
-        button(parent,"Ler QR Code"){GmsBarcodeScanning.getClient(this).startScan().addOnSuccessListener{
+        button(parent,"Ler QR Code"){GmsBarcodeScanning.getClient(this).startScan().addOnSuccessListener(this){
             AlertDialog.Builder(this).setTitle("QR Code").setMessage(it.rawValue?.take(4000) ?: "Sem conteúdo").setPositiveButton("Fechar",null).show()
-        }.addOnFailureListener{log("Leitura QR indisponível.")}}
+        }.addOnFailureListener(this){log("Leitura QR indisponível.")}}
         button(parent,"Analisar captura HCI btsnoop"){startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).apply{type="*/*";addCategory(Intent.CATEGORY_OPENABLE)},122)}
-        button(parent,"Exportar diagnóstico JSON"){val json=JSONObject(HardwareInvestigationReport.json(report.joinToString("\n"),BuildConfig.VERSION_NAME,System.currentTimeMillis()));json.put("btsnoop_summary",lastCapture);json.put("health_status",state.sync);shareSession("application/json",json.toString(2))}
-        button(parent,"Exportar relatório TXT / Markdown"){shareSession("text/plain","# XWatch XS-1\n\n## Eventos\n"+BleReportSanitizer.sanitize(report.joinToString("\n")) + "\n\n## Saúde v3\n"+state.sync+"\n\n## Captura HCI\n" + lastCapture)}
+        button(parent,"Exportar diagnóstico JSON"){exportValidation(true)}
+        button(parent,"Exportar relatório TXT / Markdown"){exportValidation(false)}
         button(parent,"Salvar sessão"){DiagnosticHistory(this).save(report.joinToString("\n"));log("Sessão salva localmente.")}
         button(parent,"Histórico de diagnóstico"){showHistory()}
         button(parent,"Importar diagnóstico JSON"){startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).apply{type="application/json";addCategory(Intent.CATEGORY_OPENABLE)},121)}
@@ -395,6 +478,7 @@ class BleDiagnosticActivity : Activity() {
             }}
         }
         renderLogs()
+        if(currentPage==4 && validationAddress!=s.address)renderValidation()
         val historyKey="${s.address}:${s.updatedAt}:${s.sync}"
         if(currentPage==1 && historyKey!=lastHistoryKey){lastHistoryKey=historyKey;renderHistory()}
     }

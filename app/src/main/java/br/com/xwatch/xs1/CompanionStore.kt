@@ -6,7 +6,7 @@ import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
 
 /** Private on-device database. No export of addresses or health records by default. */
-class CompanionStore(context: Context) : SQLiteOpenHelper(context.applicationContext, "companion.db", null, 3) {
+class CompanionStore(context: Context) : SQLiteOpenHelper(context.applicationContext, "companion.db", null, 4) {
     data class Snapshot(val capturedAt: Long, val steps: Long, val meters: Long, val heartRate: Int?)
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL("CREATE TABLE paired (address TEXT PRIMARY KEY, confirmed_at INTEGER NOT NULL)")
@@ -15,6 +15,7 @@ class CompanionStore(context: Context) : SQLiteOpenHelper(context.applicationCon
         db.execSQL("CREATE TABLE sync_offsets (address TEXT NOT NULL, type INTEGER NOT NULL, offset_bytes INTEGER NOT NULL CHECK(offset_bytes >= 0), PRIMARY KEY(address,type))")
         addProductTables(db)
         addSportTable(db)
+        addValidationTable(db)
     }
     private fun addProductTables(db: SQLiteDatabase) {
         db.execSQL("CREATE TABLE IF NOT EXISTS alarms (slot INTEGER PRIMARY KEY, label TEXT NOT NULL, hour INTEGER NOT NULL, minute INTEGER NOT NULL, days INTEGER NOT NULL, enabled INTEGER NOT NULL)")
@@ -25,10 +26,33 @@ class CompanionStore(context: Context) : SQLiteOpenHelper(context.applicationCon
     private fun addSportTable(db:SQLiteDatabase){
         db.execSQL("CREATE TABLE IF NOT EXISTS sport_days (address TEXT NOT NULL,date TEXT NOT NULL,covered INTEGER NOT NULL,steps INTEGER NOT NULL,meters INTEGER NOT NULL,PRIMARY KEY(address,date))")
     }
+    private fun addValidationTable(db: SQLiteDatabase) {
+        db.execSQL("CREATE TABLE IF NOT EXISTS physical_validation (address TEXT NOT NULL, item TEXT NOT NULL, status TEXT NOT NULL, observation TEXT NOT NULL, local_note TEXT NOT NULL CHECK(length(local_note)<=120), PRIMARY KEY(address,item))")
+    }
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
-        require(oldVersion in 1..2 && newVersion==3)
-        if(oldVersion==1)addProductTables(db)
-        addSportTable(db)
+        require(oldVersion in 1..3 && newVersion==4)
+        if(oldVersion<2)addProductTables(db)
+        if(oldVersion<3)addSportTable(db)
+        addValidationTable(db)
+    }
+    fun validation(address: String): List<PhysicalValidation.Entry> = readableDatabase.rawQuery(
+        "SELECT item,status,observation,local_note FROM physical_validation WHERE address=?",
+        arrayOf(address)
+    ).use { cursor ->
+        val entries = buildList {
+            while(cursor.moveToNext()) add(PhysicalValidation.Entry(
+                PhysicalValidation.Item.valueOf(cursor.getString(0)),
+                PhysicalValidation.Status.valueOf(cursor.getString(1)),
+                PhysicalValidation.Observation.valueOf(cursor.getString(2)), cursor.getString(3)
+            ))
+        }
+        PhysicalValidation.complete(entries)
+    }
+    fun saveValidation(address: String, entry: PhysicalValidation.Entry) {
+        check(writableDatabase.insertWithOnConflict("physical_validation",null,ContentValues().apply {
+            put("address",address);put("item",entry.item.name);put("status",entry.status.name)
+            put("observation",entry.observation.name);put("local_note",entry.localNote)
+        },SQLiteDatabase.CONFLICT_REPLACE)>=0)
     }
     fun confirmPair(address: String) {
         writableDatabase.insertWithOnConflict("paired", null, ContentValues().apply {

@@ -1,6 +1,19 @@
 package br.com.xwatch.xs1
 
 object BleReportSanitizer {
+    /** Fixed labels only: no device address, timestamp or free text. */
+    fun validationJson(entries: List<PhysicalValidation.Entry>): org.json.JSONArray =
+        org.json.JSONArray(PhysicalValidation.complete(entries).map { entry ->
+            org.json.JSONObject().put("item",entry.item.name).put("label",entry.item.label)
+                .put("status",entry.status.label).put("observation",entry.observation.label)
+                .put("local_note_omitted",entry.localNote.isNotBlank())
+        })
+    fun validationMarkdown(entries: List<PhysicalValidation.Entry>): String =
+        PhysicalValidation.complete(entries).joinToString("\n") {
+            "- ${it.item.label}: ${it.status.label} | ${it.observation.label}" +
+                if(it.localNote.isNotBlank()) " (nota local omitida)" else ""
+        }
+
     private val bluetoothAddress = Regex("""(?i)\b[0-9a-f]{2}(?::[0-9a-f]{2}){5}\b""")
     private val scanName = Regex("""(?m)^(Encontrado: ).*( \| \[ENDEREÇO BLE OCULTO\] \| RSSI )""")
     private val gapName = Regex("""(?m)^(Nome GAP: )[^\r\n]*?(?= \| \d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$|$)""")

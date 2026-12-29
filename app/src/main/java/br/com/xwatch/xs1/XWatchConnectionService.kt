@@ -62,6 +62,7 @@ class XWatchConnectionService : Service() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var session: BleSession? = null
     private var observer: Job? = null
+    private var permissionWatcher: Job? = null
     private var previous: String? = null
     override fun onBind(intent: Intent?) : IBinder? = null
     override fun onCreate() {
@@ -80,13 +81,20 @@ class XWatchConnectionService : Service() {
                 RECONNECT -> active.reconnect()
                 DISCONNECT -> active.disconnectCurrent()
             }
+            if (permissionWatcher == null) permissionWatcher = scope.launch {
+                while (isActive) {
+                    delay(15_000)
+                    if (!allowed()) { stopSelf(); break }
+                }
+            }
             if (observer == null) observer = scope.launch {
                 active.state.collect { state ->
                     if (!allowed()) { stopSelf(); return@collect }
                     val key = "${state.connection}|${state.name}|${state.battery}|${state.updatedAt}|${state.reconnect}"
                     if (key != previous) {
                         previous = key
-                        getSystemService(NotificationManager::class.java).notify(ID,notification(state))
+                        try { getSystemService(NotificationManager::class.java).notify(ID,notification(state)) }
+                        catch (_: SecurityException) { stopSelf() }
                     }
                 }
             }
@@ -95,7 +103,7 @@ class XWatchConnectionService : Service() {
         return START_NOT_STICKY
     }
     private fun allowed(): Boolean =
-        (Build.VERSION.SDK_INT < 31 || checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT) == PackageManager.PERMISSION_GRANTED) &&
+        (Build.VERSION.SDK_INT < 31 || (checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT) == PackageManager.PERMISSION_GRANTED && checkSelfPermission(Manifest.permission.BLUETOOTH_SCAN) == PackageManager.PERMISSION_GRANTED)) &&
             (Build.VERSION.SDK_INT < 33 || checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED)
     private fun notification(state: BleSession.Snapshot): Notification {
         val open = PendingIntent.getActivity(this,0,Intent(this,BleDiagnosticActivity::class.java),PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
