@@ -97,16 +97,23 @@ class BleDiagnosticActivity : Activity() {
     private var idoConnection: BluetoothGatt? = null
     private var idoButton: Button? = null
     private var idoSelectedQuery = IdoQueries.Query.DEVICE_INFO
-    private val idoTimeout = Runnable { finishIdo("Consulta IDO encerrada por tempo limite.") }
+    private val idoTimeout = Runnable {
+        val phase = when (idoPhase) {
+            1 -> "habilitação das notificações"
+            2 -> "resposta do relógio"
+            else -> "fase desconhecida"
+        }
+        finishIdo("Tempo limite de 10 s na consulta IDO ${idoSelectedQuery.label}: aguardando $phase.")
+    }
     private fun finishIdo(message: String) {
         handler.removeCallbacks(idoTimeout)
         if (!idoActive) return
         idoActive = false
         idoPhase = 0
         idoConnection = null
-        refreshConnectionStatus()
         log(message)
         if (connectionState.state == BleConnectionState.State.READING) transition(BleConnectionState.Event.FINISH_READ)
+        else refreshConnectionStatus()
         if (connectionState.state == BleConnectionState.State.READY) {
             readButton.isEnabled = readQueue.isNotEmpty()
             vendorReadButton.isEnabled = vendorReadQueue.isNotEmpty()
@@ -170,6 +177,7 @@ class BleDiagnosticActivity : Activity() {
         idoPhase = 1
         idoConnection = connection
         refreshConnectionStatus()
+        log("IDO ${idoSelectedQuery.label}: habilitando notificações 0AF7.")
         readButton.isEnabled = false
         vendorReadButton.isEnabled = false
         idoButton?.isEnabled = false
