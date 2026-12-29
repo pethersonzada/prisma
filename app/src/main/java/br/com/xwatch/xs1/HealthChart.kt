@@ -11,17 +11,18 @@ class HealthChart(context:Context):View(context) {
         set(value){field=value;invalidate()}
     var label="Passos"
         set(value){field=value;invalidate()}
+    var compact=false
     private val paint=Paint(Paint.ANTI_ALIAS_FLAG)
     override fun onDraw(c:Canvas){
         super.onDraw(c)
         val w=width.toFloat();val h=height.toFloat()
         val dens=resources.displayMetrics.density
         paint.color=context.getColor(R.color.brand_ink);paint.textSize=14*dens
-        c.drawText(label,12*dens,23*dens,paint)
+        if(!compact)c.drawText(label,12*dens,23*dens,paint)
         if(points.isEmpty()){
             paint.color=context.getColor(R.color.brand_muted);c.drawText("Sem amostras no período",12*dens,h/2,paint);return
         }
-        val top=42*dens;val bottom=h-32*dens;val left=14*dens;val right=w-14*dens
+        val top=(if(compact)12 else 42)*dens;val bottom=h-32*dens;val left=14*dens;val right=w-14*dens
         val max=points.maxOf{it.value}.coerceAtLeast(1f)
         val step=(right-left)/points.size
         paint.color=context.getColor(R.color.brand_border);paint.strokeWidth=dens

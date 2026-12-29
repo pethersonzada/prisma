@@ -37,34 +37,29 @@ class BleDiagnosticActivity : Activity() {
     private val state get() = session.state.value
     private val report get() = state.report
     private var permissionAction: (() -> Unit)? = null
-    private lateinit var status: TextView
-    private lateinit var battery: TextView
-    private lateinit var homeSummary: TextView
-    private lateinit var healthSummary: TextView
     private lateinit var technical: TextView
     private lateinit var syncStatus: TextView
     private lateinit var controlStatus: TextView
     private lateinit var settingStatus: TextView
     private lateinit var signal: TextView
     private lateinit var output: TextView
-    private lateinit var devices: LinearLayout
-    private lateinit var scanButton: Button
-    private lateinit var reconnectButton: Button
-    private lateinit var bgButton: Button
     private val gated = mutableListOf<Pair<Button,(BleSession.Snapshot)->Boolean>>()
-    private var lastDevices: List<BleSession.Device>? = null
-    private var wallpaperPreview: WatchfacePreview? = null
-    private var wallpaperLabel: TextView? = null
-    private var historyView: TextView? = null
+    private lateinit var homeScreen: HomeScreen
+    private lateinit var healthScreen: HealthScreen
+    private lateinit var faceScreen: FaceScreen
+    private lateinit var deviceScreen: DeviceScreen
+    private val wallpaperPreview get() = if(::faceScreen.isInitialized) faceScreen.preview else null
+    private val wallpaperLabel get() = if(::faceScreen.isInitialized) faceScreen.message else null
     private var currentPage = 0
     private var faceImage: android.graphics.Bitmap? = null
     private var faceId: String? = null
     private var faceName = "Meu mostrador"
     private var faceFavorite = false
-    private var chart: HealthChart? = null
     private var period = 7
-    private var metric = 0
     private var lastHistoryKey = ""
+    private var lastSettingsKey = ""
+    private var requestedSettings:Map<IdoSettingsProtocol.Kind,CompanionStore.RequestedSetting> = emptyMap()
+    private var localAlarms:List<LocalAlarm> = emptyList()
     private var filterDirection = "Todos"
     private var filterChannel = "Todos"
     private var filterOpcode = ""
@@ -75,13 +70,13 @@ class BleDiagnosticActivity : Activity() {
     private var validationAddress: String? = null
     private val pages = mutableListOf<LinearLayout>()
     private lateinit var scroll: ScrollView
-    private lateinit var nav: LinearLayout
+    private lateinit var nav: ProductNav
     private fun dp(n: Int) = (n*resources.displayMetrics.density).toInt()
     private fun box(color:Int=surface,radius:Int=16) = GradientDrawable().apply {
         setColor(color); cornerRadius=dp(radius).toFloat(); setStroke(dp(1),getColor(R.color.brand_border))
     }
     private fun column() = LinearLayout(this).apply { orientation=LinearLayout.VERTICAL }
-    private fun page() = column().apply { setPadding(dp(20),dp(12),dp(20),dp(24)) }
+    private fun page() = column().apply { setPadding(dp(18),dp(18),dp(18),dp(24)) }
     private fun add(parent:LinearLayout,view:View,margin:Int=10) {
         parent.addView(view,LinearLayout.LayoutParams(-1,-2).apply{bottomMargin=dp(margin)})
     }
@@ -125,80 +120,48 @@ class BleDiagnosticActivity : Activity() {
         showPage(savedInstanceState?.getInt("page")?.coerceIn(0,4) ?: 0)
         scope.launch { session.state.collect { render(it) } }
     }
+    @Deprecated("Legacy Activity back handling")
+    override fun onBackPressed() {
+        if(currentPage==4)showPage(3) else super.onBackPressed()
+    }
     override fun onSaveInstanceState(outState:Bundle) { outState.putInt("page",currentPage);super.onSaveInstanceState(outState) }
     private fun buildUi() {
         val shell=column().apply{setBackgroundColor(this@BleDiagnosticActivity.background)}
-        val top=TextView(this).apply { text="XWatch XS-1";textSize=23f;setTextColor(ink);setTypeface(null,Typeface.BOLD);setPadding(dp(20),dp(14),dp(20),dp(10)) }
-        val header=LinearLayout(this).apply{orientation=LinearLayout.HORIZONTAL;gravity=android.view.Gravity.CENTER_VERTICAL;setPadding(dp(12),0,0,0)}
-        header.addView(ImageView(this).apply{setImageResource(R.drawable.ic_xwatch_foreground);contentDescription=null},LinearLayout.LayoutParams(dp(66),dp(66)))
-        header.addView(top)
-        shell.addView(header)
-        scroll=ScrollView(this).apply{isFillViewport=true}
+        scroll=ScrollView(this).apply{isFillViewport=true;isVerticalScrollBarEnabled=false}
         shell.addView(scroll,LinearLayout.LayoutParams(-1,0,1f))
-        nav=LinearLayout(this).apply{orientation=LinearLayout.HORIZONTAL;setBackgroundColor(surface)}
+        nav=ProductNav(this,::showPage)
         shell.addView(nav)
-        listOf("Início","Saúde","Mostradores","Dispositivo").forEachIndexed { i,label ->
-            nav.addView(Button(this).apply {
-                text=label;isAllCaps=false;textSize=12f;setTextColor(muted);setPadding(0,0,0,0);setBackgroundColor(Color.TRANSPARENT)
-                setOnClickListener{showPage(i)}
-            },LinearLayout.LayoutParams(0,dp(62),1f))
-        }
         repeat(5){pages.add(page())}
-        buildHome(pages[0]);buildHealth(pages[1]);buildFaces(pages[2]);buildDevice(pages[3]);buildAdvanced(pages[4])
+        homeScreen=HomeScreen(this,{session.startSync(state.epoch)},::connectOrDisconnect)
+        healthScreen=HealthScreen(this,{days->period=days;renderHistory()},{session.syncHealth(state.epoch,HealthV3Pipeline.supported)}){
+            AlertDialog.Builder(this).setTitle("Exportar histórico").setItems(arrayOf("CSV","JSON")){_,i->exportHealth(i==1)}.show()
+        }
+        faceScreen=FaceScreen(this,::faceAction)
+        deviceScreen=DeviceScreen(this,::deviceAction,::deviceToggle,::alarmActions,::toggleAlarm)
+        listOf(homeScreen,healthScreen,faceScreen,deviceScreen).forEachIndexed{i,view->add(pages[i],view,0)}
+        buildAdvanced(pages[4])
         setContentView(shell.apply{applySystemBarInsets()})
     }
     private fun showPage(index:Int) {
         currentPage=index;scroll.removeAllViews();scroll.addView(pages[index]);scroll.scrollTo(0,0)
-        pages[index].alpha=.75f;pages[index].animate().alpha(1f).setDuration(150).start()
-        for(i in 0 until nav.childCount)(nav.getChildAt(i) as Button).setTextColor(if(i==index)activeInk else muted)
-        if(index==1)renderHistory()
+        pages[index].alpha=.85f;pages[index].animate().alpha(1f).setDuration(160).start()
+        nav.showSelected(index)
+        if(index==1){healthScreen.selectPeriod(period);renderHistory()}
+        if(index==2)refreshFaces()
+        if(index==3){refreshAlarms();lastSettingsKey=""}
         if(index==4)renderValidation()
+        render(state)
     }
-    private fun buildHome(parent:LinearLayout) {
-        heading(parent,"Meu relógio")
-        status=card(parent,"Conexão","Desconectado")
-        battery=card(parent,"Bateria","—").apply{textSize=34f;typeface=Typeface.MONOSPACE;setTextColor(activeInk)}
-        homeSummary=card(parent,"Dados atuais","Ainda não consultados")
-        button(parent,"Atualizar bateria",true,{it.ready && it.ido}) { query(IdoQueries.Query.BATTERY) }
-        button(parent,"Atualizar atividade",false,{it.ready && it.ido}) { query(IdoQueries.Query.LIVE_DATA) }
-        button(parent,"Sincronizar horário",false,{it.time}) { entry(IdoEntryProtocol.Command.SET_TIME) }
-        reconnectButton=button(parent,"Reconectar"){requireBle{session.reconnect()}}
-        scanButton=button(parent,"Buscar relógios"){requireBle{session.startScan()}}
-        button(parent,"Parar busca",false,{it.scanning}){session.stopScan()}
-        button(parent,"Desconectar",false,{it.connection!=BleConnectionState.State.DISCONNECTED}){session.disconnectCurrent()}
-        devices=column();add(parent,devices)
+    private fun connectOrDisconnect(){
+        val s=state
+        when {
+            s.scanning->session.stopScan()
+            s.connected->session.disconnectCurrent()
+            s.reconnect->requireBle{session.reconnect()}
+            else->requireBle{session.startScan()}
+        }
     }
     private fun query(q:IdoQueries.Query) { session.query(state.epoch,q) }
-    private fun buildHealth(parent:LinearLayout) {
-        heading(parent,"Saúde")
-        healthSummary=card(parent,"Consulta instantânea","—")
-        button(parent,"Atualizar atividade",true,{it.ready && it.ido}){query(IdoQueries.Query.LIVE_DATA)}
-        chart=HealthChart(this).apply { background=box();parent.addView(this,LinearLayout.LayoutParams(-1,dp(180)).apply{bottomMargin=dp(12)}) }
-        button(parent,"Período: Hoje / 7 dias / 30 dias"){AlertDialog.Builder(this).setItems(arrayOf("Hoje","7 dias","30 dias")){_,i->period=listOf(1,7,30)[i];renderHistory()}.show()}
-        button(parent,"Selecionar métrica"){AlertDialog.Builder(this).setItems(arrayOf("Passos (instantâneo)","Distância (instantâneo)","FC (instantâneo)","FC (v3 experimental)","SpO₂ (v3 experimental)","Estresse (v3 experimental)","Passos (v3 experimental)","Distância (v3 experimental)")){_,i->metric=i;renderHistory()}.show()}
-        historyView=card(parent,"Resumo do período","Nenhuma consulta salva.")
-        button(parent,"Exportar histórico CSV"){exportHealth(false)}
-        button(parent,"Exportar histórico JSON"){exportHealth(true)}
-        button(parent,"Apagar histórico") { state.address?.let { address ->
-            confirm("Apagar histórico?","Os dados locais deste dispositivo serão excluídos."){store.clearHistory(address);renderHistory()}
-        }}
-        syncStatus=card(parent,"Histórico v3","Aguardando validação.")
-        button(parent,"Consultar tamanho do histórico",false,{it.ready && it.bulk}) {
-            val epoch=state.epoch
-            confirm("Histórico v3","Consultar tamanho sem alterar offsets?"){session.probe(epoch)}
-        }
-        button(parent,"Sincronizar histórico v3 (experimental)",false,{it.ready && it.bulk}){
-            val e=state.epoch
-            val types=listOf(IdoHealthV3.Type.HR,IdoHealthV3.Type.SPO2,IdoHealthV3.Type.PRESSURE,IdoHealthV3.Type.SPORT)
-            val labels=types.map{it.label}.toTypedArray()
-            val chosen=BooleanArray(types.size){true}
-            AlertDialog.Builder(this).setTitle("Tipos de histórico").setMultiChoiceItems(labels,chosen){_,i,on->chosen[i]=on}
-                .setPositiveButton("Continuar"){_,_->val selected=types.filterIndexed{i,_->chosen[i]};if(selected.isNotEmpty())confirm("Sincronização v3","Offsets permanecem em zero. Dados podem ser incompatíveis; nenhuma estimativa será criada."){session.syncHealth(e,selected)}}
-                .setNegativeButton("Cancelar",null).show()
-        }
-        button(parent,"Diagnóstico HEX local de saúde"){val on=prefs.getBoolean("raw_health_diagnostic",false);confirm("Diagnóstico local","Pode conter registros pessoais. ${if(on)"Desativar?" else "Ativar no logcat, sem exportar automaticamente?"}"){prefs.edit().putBoolean("raw_health_diagnostic",!on).apply()}}
-        card(parent,"Sono, atividade detalhada e natação","Formatos ainda não homologados; não são estimados.")
-    }
     private fun historyDate() = java.time.LocalDate.now().minusDays((period-1).toLong())
     private fun historyRows():Pair<List<CompanionStore.Snapshot>,List<CompanionStore.StoredMetric>> {
         val address=state.address ?: return emptyList<CompanionStore.Snapshot>() to emptyList()
@@ -209,21 +172,9 @@ class BleDiagnosticActivity : Activity() {
         }catch(_:Exception){emptyList<CompanionStore.Snapshot>() to emptyList()}
     }
     private fun renderHistory() {
-        if(!::session.isInitialized)return
+        if(!::healthScreen.isInitialized)return
         val (rows,synced)=historyRows()
-        val names=listOf("Passos • instantâneo","Distância (m) • instantâneo","FC (bpm) • instantâneo","FC • v3 experimental","SpO₂ • v3 experimental","Estresse • v3 experimental","Passos • v3 experimental","Distância (m) • v3 experimental")
-        val groups=if(metric<3)rows.groupBy{java.time.Instant.ofEpochMilli(it.capturedAt).atZone(java.time.ZoneId.systemDefault()).toLocalDate().toString()}
-            .mapValues{(_,v)->when(metric){0->listOf(v.first().steps.toFloat());1->listOf(v.first().meters.toFloat());else->v.mapNotNull{it.heartRate?.toFloat()}}}
-        else if(metric<6) synced.filter{it.type==listOf(3,1,2)[metric-3]}.groupBy{it.date}.mapValues{(_,v)->v.map{it.value.toFloat()}}
-        else sportRows().associate{row->row.date to listOf(if(metric==6)row.steps.toFloat() else row.meters.toFloat())}
-        val valid=groups.filterValues{it.isNotEmpty()}.toSortedMap()
-        chart?.label=names[metric]
-        chart?.points=valid.map{(day,values)->HealthChart.Point(day.takeLast(5),values.average().toFloat())}
-        val values=valid.values.flatten()
-        historyView?.text=if(values.isEmpty())"Nenhuma amostra desta série no período." else {
-            val summary=if(metric in 2..5)"Mín ${values.minOrNull()?.toInt()} • Média ${values.average().toInt()} • Máx ${values.maxOrNull()?.toInt()}" else "Último valor ${valid.values.last().last().toLong()}"
-            "$summary\n${valid.size} dias com observações • ${if(metric<3)"consultas instantâneas" else "dados v3 experimentais"}"
-        }
+        healthScreen.renderHistory(rows,synced,sportRows())
     }
     private fun sportRows():List<CompanionStore.StoredSport> = try{state.address?.let{store.sports(it,historyDate().toString())}.orEmpty()}catch(_:Exception){emptyList()}
     private fun exportHealth(json:Boolean) {
@@ -239,42 +190,37 @@ class BleDiagnosticActivity : Activity() {
             shareSession("text/csv",fields.joinToString(",")+"\n"+records.joinToString("\n"){r->fields.joinToString(","){k->if(r.isNull(k))"" else r.optString(k,"")}})
         }
     }
-    private fun buildFaces(parent:LinearLayout) {
-        heading(parent,"Watchface Studio")
-        wallpaperPreview=WatchfacePreview(this).apply{
-            scaleType=ImageView.ScaleType.CENTER_CROP
-            setBackgroundColor(Color.rgb(35,38,41));contentDescription="Mostrador local com valores simulados"
-            parent.addView(this,LinearLayout.LayoutParams(dp(220),dp(220)).apply{gravity=android.view.Gravity.CENTER_HORIZONTAL;bottomMargin=dp(12)})
+    private fun faceAction(action:FaceScreen.Action){
+        when(action){
+            FaceScreen.Action.IMAGE->startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).apply{type="image/*";addCategory(Intent.CATEGORY_OPENABLE)},123)
+            FaceScreen.Action.SAVE->saveFaceDialog(false)
+            FaceScreen.Action.DUPLICATE->saveFaceDialog(true)
+            FaceScreen.Action.LIBRARY->browseFaces()
+            FaceScreen.Action.EXPORT->exportFace()
+            FaceScreen.Action.NEW->{
+                faceId=null;faceName="Meu mostrador";faceFavorite=false;faceImage=null
+                wallpaperPreview?.setImageDrawable(null);wallpaperPreview?.design=FaceDesign()
+                wallpaperLabel?.text="Prévia local · valores simulados";resizeFace()
+            }
         }
-        wallpaperLabel=card(parent,"Prévia local","Horário e métricas simulados. Resolução física não confirmada.")
-        button(parent,"Escolher imagem",true){startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).apply{type="image/*";addCategory(Intent.CATEGORY_OPENABLE)},123)}
-        button(parent,"Proporção"){AlertDialog.Builder(this).setItems(arrayOf("1:1","4:5","3:4")){_,i->
-            wallpaperPreview?.let{it.design=it.design.copy(ratio=i)};resizeFace()
-        }.show()}
-        button(parent,"Cor do relógio"){AlertDialog.Builder(this).setItems(arrayOf("Branco","Verde","Dourado","Preto")){_,i->
-            wallpaperPreview?.ink=listOf(Color.WHITE,accent,Color.rgb(255,211,110),Color.BLACK)[i]
-        }.show()}
-        button(parent,"Posição do horário"){AlertDialog.Builder(this).setItems(arrayOf("Topo","Centro","Base")){_,i->wallpaperPreview?.let{it.design=it.design.copy(position=i)}}.show()}
-        button(parent,"Alternar peso da fonte"){wallpaperPreview?.let{it.design=it.design.copy(heavy=!it.design.heavy)}}
-        button(parent,"Contraste da imagem"){AlertDialog.Builder(this).setItems(arrayOf("0%","25%","50%","75%")){_,i->wallpaperPreview?.let{it.design=it.design.copy(scrim=i*25)}}.show()}
-        button(parent,"Complicações"){val preview=wallpaperPreview ?: return@button
-            val names=arrayOf("Bateria","Passos","FC","Data","Dia da semana")
-            AlertDialog.Builder(this).setMultiChoiceItems(names,BooleanArray(5){preview.design.has(it)}){_,i,_->preview.design=preview.design.toggle(i)}.setPositiveButton("OK",null).show()
-        }
-        button(parent,"Restaurar recorte"){wallpaperPreview?.let{it.design=it.design.copy(zoom=1f,panX=0f,panY=0f)}}
-        text(parent,"Arraste e use dois dedos para ajustar a imagem.",13f,muted)
-        button(parent,"Salvar na biblioteca",true){saveFaceDialog(false)}
-        button(parent,"Duplicar mostrador"){saveFaceDialog(true)}
-        button(parent,"Biblioteca de mostradores"){browseFaces()}
-        button(parent,"Exportar prévia PNG"){exportFace()}
-        button(parent,"Novo mostrador"){faceId=null;faceName="Meu mostrador";faceFavorite=false;faceImage=null;wallpaperPreview?.setImageDrawable(null);wallpaperPreview?.design=FaceDesign();resizeFace()}
-        button(parent,"Presets de cor"){AlertDialog.Builder(this).setItems(arrayOf("Grafite","Oceano","Violeta")){_,i->
-            val colors=listOf(surface,Color.rgb(0,84,112),Color.rgb(58,33,92))
-            faceImage=android.graphics.Bitmap.createBitmap(2,2,android.graphics.Bitmap.Config.ARGB_8888).apply{eraseColor(colors[i])}
-            wallpaperPreview?.setImageBitmap(faceImage)
-        }.show()}
-        button(parent,"Enviar ao relógio",false,{false}){}
-        text(parent,"Envio bloqueado até confirmar o protocolo de mostradores por captura real.",14f,muted)
+    }
+    private fun refreshFaces(){
+        if(!::faceScreen.isInitialized)return
+        val faces=runCatching{store.faces()}.getOrDefault(emptyList())
+        faceScreen.renderLibrary(faces,{face->
+            if(!face.image)null else android.graphics.BitmapFactory.decodeFile(faceFile(face.id).absolutePath,
+                android.graphics.BitmapFactory.Options().apply{inSampleSize=4})
+        },::openFace,{color->
+            faceId=null;faceFavorite=false;faceName="Meu mostrador"
+            faceImage=android.graphics.Bitmap.createBitmap(2,2,android.graphics.Bitmap.Config.ARGB_8888).apply{eraseColor(color)}
+            wallpaperPreview?.setImageBitmap(faceImage);wallpaperLabel?.text="Prévia local · valores simulados"
+        })
+    }
+    private fun openFace(face:LocalFace){
+        faceId=face.id;faceName=face.name;faceFavorite=face.favorite
+        faceImage=if(face.image)android.graphics.BitmapFactory.decodeFile(faceFile(face.id).absolutePath)else null
+        wallpaperPreview?.setImageBitmap(faceImage);wallpaperPreview?.design=face.design;resizeFace()
+        wallpaperLabel?.text=face.name
     }
     private fun entry(command:IdoEntryProtocol.Command) {
         val epoch=state.epoch
@@ -285,54 +231,45 @@ class BleDiagnosticActivity : Activity() {
         }
         confirm(command.label,explanation){session.entry(epoch,command)}
     }
-    private fun chooseSetting(kind:IdoSettingsProtocol.Kind) {
+    private fun chooseHeartInterval(){
         val epoch=state.epoch
-        AlertDialog.Builder(this).setTitle(kind.label).setItems(arrayOf("Ativar","Desativar")){_,choice->
-            fun apply(interval:Int) = confirm(kind.label,"Aplicar configuração experimental?"){session.setting(epoch,IdoSettingsProtocol.Request(kind,choice==0,interval))}
-            if(kind==IdoSettingsProtocol.Kind.HEART_RATE && choice==0 && state.bulk) {
-                val intervals=IdoSettingsProtocol.intervals
-                AlertDialog.Builder(this).setTitle("Intervalo").setItems(intervals.map{if(it==255)"Inteligente" else "$it s"}.toTypedArray()){_,i->apply(intervals[i])}.show()
-            } else apply(300)
-        }.show()
+        val intervals=IdoSettingsProtocol.intervals
+        AlertDialog.Builder(this).setTitle("Intervalo da frequência cardíaca")
+            .setItems(intervals.map{if(it==255)"Inteligente" else if(it>=60)"${it/60} min" else "$it s"}.toTypedArray()){_,i->
+                session.setting(epoch,IdoSettingsProtocol.Request(IdoSettingsProtocol.Kind.HEART_RATE,true,intervals[i]))
+            }.show()
     }
-    private fun buildDevice(parent:LinearLayout) {
-        heading(parent,"Dispositivo")
-        bgButton=button(parent,"Manter conexão em segundo plano"){toggleBackground()}
-        button(parent,"Reconexão automática"){val enabled=prefs.getBoolean("auto_reconnect",false);confirm("Reconexão automática",if(enabled)"Desativar?" else "Ativar até cinco tentativas com intervalo crescente?"){session.autoReconnect(!enabled)}}
-        button(parent,"Lembrar relógio já vinculado",false,{it.ready && it.ido}) {
-            val epoch=state.epoch;confirm("Guardar dispositivo","Confirme que já está vinculado. Não envia bind."){session.remember(epoch)}
+    private fun deviceAction(action:DeviceScreen.Action){
+        val e=state.epoch
+        when(action){
+            DeviceScreen.Action.TIME->session.entry(e,IdoEntryProtocol.Command.SET_TIME)
+            DeviceScreen.Action.HR_INTERVAL->chooseHeartInterval()
+            DeviceScreen.Action.FIND->session.control(e,IdoControlProtocol.findWatch(true))
+            DeviceScreen.Action.STOP_FIND->session.control(e,IdoControlProtocol.findWatch(false))
+            DeviceScreen.Action.NEW_ALARM->editAlarm(null)
+            DeviceScreen.Action.ALARMS->alarmsDialog()
+            DeviceScreen.Action.REMEMBER->confirm("Lembrar relógio","Confirme que este relógio já está vinculado."){session.remember(e)}
+            DeviceScreen.Action.BIND->entry(IdoEntryProtocol.Command.BIND)
+            DeviceScreen.Action.CONFIRM->confirm("Confirmar vínculo","O relógio saiu da tela do QR Code?"){session.confirmScreen(e)}
+            DeviceScreen.Action.UNBIND->entry(IdoEntryProtocol.Command.UNBIND)
+            DeviceScreen.Action.DISCONNECT->session.disconnectCurrent()
+            DeviceScreen.Action.RESTART->confirm("Reiniciar relógio?","A conexão será interrompida temporariamente."){session.control(e,IdoControlProtocol.restart())}
+            DeviceScreen.Action.UPDATE->startActivity(Intent(this,MainActivity::class.java).putExtra("fromCompanion",true))
+            DeviceScreen.Action.ADVANCED->showPage(4)
         }
-        button(parent,"Atualizar atividade ao conectar"){val enabled=prefs.getBoolean("sync_on_connect",false);confirm("Consulta automática",if(enabled)"Desativar?" else "Consultar atividade do relógio lembrado após conectar?"){prefs.edit().putBoolean("sync_on_connect",!enabled).apply()}}
-        heading(parent,"Vínculo e horário")
-        button(parent,"Sincronizar hora ao conectar"){val enabled=prefs.getBoolean("time_on_connect",false)
-            confirm("Horário automático",if(enabled)"Desativar?" else "Enviar horário somente ao dispositivo lembrado depois da conexão? Não altera vínculo."){prefs.edit().putBoolean("time_on_connect",!enabled).apply()}}
-
-        button(parent,"Vincular",false,{it.bind}){entry(IdoEntryProtocol.Command.BIND)}
-        button(parent,"Confirmar saída do QR",false,{it.confirm}){val e=state.epoch;confirm("Verificação física","O relógio saiu do QR Code?"){session.confirmScreen(e)}}
-        button(parent,"Sincronizar horário",false,{it.time}){entry(IdoEntryProtocol.Command.SET_TIME)}
-        button(parent,"Desvincular",false,{it.unbind}){entry(IdoEntryProtocol.Command.UNBIND)}
-        heading(parent,"Tela e monitoramento")
-        settingStatus=card(parent,"Configurações","—")
-        button(parent,"Levantar pulso",false,{it.wake}){chooseSetting(IdoSettingsProtocol.Kind.WAKE)}
-        button(parent,"FC contínua",false,{it.hr}){chooseSetting(IdoSettingsProtocol.Kind.HEART_RATE)}
-        controlStatus=card(parent,"Localização e alarmes","—")
-        button(parent,"Encontrar relógio",false,{it.ready && it.ido}){session.control(state.epoch,IdoControlProtocol.findWatch(true))}
-        button(parent,"Parar localização",false,{it.ready && it.ido}){session.control(state.epoch,IdoControlProtocol.findWatch(false))}
-        button(parent,"Alarme no primeiro slot",false,{it.ready && it.ido}){
-            val e=state.epoch;confirm("Alarme","Pode substituir o primeiro alarme no relógio."){
-                android.app.TimePickerDialog(this,{_,h,m->session.control(e,IdoControlProtocol.alarm(0,true,h,m))},7,0,true).show()
+    }
+    private fun deviceToggle(toggle:DeviceScreen.Toggle,enabled:Boolean){
+        val e=state.epoch
+        when(toggle){
+            DeviceScreen.Toggle.WAKE->session.setting(e,IdoSettingsProtocol.Request(IdoSettingsProtocol.Kind.WAKE,enabled))
+            DeviceScreen.Toggle.HR->{
+                val interval=requestedSettings[IdoSettingsProtocol.Kind.HEART_RATE]?.interval?.takeIf{it in IdoSettingsProtocol.intervals}?:300
+                session.setting(e,IdoSettingsProtocol.Request(IdoSettingsProtocol.Kind.HEART_RATE,enabled,interval))
             }
+            DeviceScreen.Toggle.BACKGROUND->{toggleBackground();render(state)}
+            DeviceScreen.Toggle.RECONNECT->{session.autoReconnect(enabled);render(state)}
+            DeviceScreen.Toggle.AUTO_SYNC->{session.autoSync(enabled);render(state)}
         }
-        button(parent,"Alerta de perda de conexão"){session.alert(!state.alert)}
-        button(parent,"Central de alarmes"){alarmsDialog()}
-        card(parent,"Notificações do celular","Encaminhamento automático indisponível nesta edição APK direta. O acesso às notificações de outros apps foi removido por privacidade e proteção antifraude do Play Protect. A notificação da própria conexão BLE continua disponível.")
-        button(parent,"Teste BLE com texto sintético",false,{it.ready && it.ido}){
-            val epoch=state.epoch;confirm("Teste ID115","Enviar apenas texto sintético XWatch / Teste BLE? Confira a tela do relógio."){
-                session.notification(epoch,1,"XWatch","Teste BLE",true)
-            }
-        }
-        button(parent,"Avançado"){showPage(4)}
-        button(parent,"Atualizações do aplicativo"){startActivity(Intent(this,MainActivity::class.java).putExtra("fromCompanion",true))}
     }
     private fun toggleBackground() {
         if(BleSessionOwner.isRunning()){stopService(Intent(this,XWatchConnectionService::class.java));return}
@@ -429,6 +366,26 @@ class BleDiagnosticActivity : Activity() {
         validationPanel=column().apply{visibility=View.GONE}
         add(parent,validationPanel)
         technical=card(parent,"Sessão GATT","—")
+        syncStatus=card(parent,"Histórico v3","—")
+        settingStatus=card(parent,"Configurações","—")
+        controlStatus=card(parent,"Controles","—")
+        button(parent,"Consultar tamanho do histórico",false,{it.ready&&it.bulk}){session.probe(state.epoch)}
+        button(parent,"Ressincronizar do zero",false,{it.ready&&it.bulk}) {
+            val e=state.epoch
+            confirm("Reiniciar offsets","Os registros existentes serão mantidos. O próximo sync começa do zero."){session.resetHealthOffsets(e)}
+        }
+        button(parent,"Apagar histórico local") { state.address?.let{address->
+            confirm("Apagar histórico?","Os dados locais deste relógio serão excluídos."){store.clearHistory(address);renderHistory()}
+        }}
+        button(parent,"Diagnóstico HEX local de saúde"){val on=prefs.getBoolean("raw_health_diagnostic",false);confirm("Diagnóstico local","Pode conter registros pessoais. ${if(on)"Desativar?" else "Ativar no logcat, sem exportar automaticamente?"}"){prefs.edit().putBoolean("raw_health_diagnostic",!on).apply()}}
+        button(parent,"Atualizar bateria",false,{it.ready&&it.ido}){query(IdoQueries.Query.BATTERY)}
+        button(parent,"Atualizar atividade",false,{it.ready&&it.ido}){query(IdoQueries.Query.LIVE_DATA)}
+        button(parent,"Alerta de perda de conexão"){session.alert(!state.alert)}
+        card(parent,"Notificações de outros aplicativos","Desativadas na edição APK direta por privacidade e proteção antifraude. O serviço BLE continua disponível.")
+        button(parent,"Teste BLE com texto sintético",false,{it.ready&&it.ido}) {
+            val e=state.epoch;confirm("Teste ID115","Enviar somente texto sintético?"){session.notification(e,1,"XWatch","Teste BLE",true)}
+        }
+        card(parent,"Limites do histórico","FC, SpO₂, estresse e resumo de esporte possuem parsers. Sono, natação e atividade detalhada não possuem layout confirmado; offsets de transporte permanecem em zero.")
         signal=card(parent,"Sinal","—")
         button(parent,"Medir sinal",false,{it.ready}){session.signal(state.epoch)}
         button(parent,"Ler dados básicos",false,{it.standardRead}){session.read(state.epoch,false)}
@@ -458,21 +415,19 @@ class BleDiagnosticActivity : Activity() {
         button(parent,"Voltar ao dispositivo"){showPage(3)}
     }
     private fun render(s:BleSession.Snapshot) {
-        status.text=s.status;status.setTextColor(if(s.ready)activeInk else ink)
-        battery.text=s.battery?.let{"$it%"} ?: "—"
-        homeSummary.text=s.home;healthSummary.text=s.health;technical.text=s.technical;syncStatus.text=s.sync
-        signal.text=s.signal;settingStatus.text=s.settings;controlStatus.text=s.control
-        reconnectButton.isEnabled=s.reconnect;scanButton.isEnabled=!s.scanning && s.connection==BleConnectionState.State.DISCONNECTED
-        bgButton.text=if(s.background)"Segundo plano: ativo • desativar" else "Manter conexão em segundo plano"
+        homeScreen.render(s){address->requireBle{session.inspect(address)}}
+        healthScreen.renderState(s)
+        technical.text=s.technical;syncStatus.text=s.sync;signal.text=s.signal;settingStatus.text=s.settings;controlStatus.text=s.control
         gated.forEach{(b,p)->b.isEnabled=p(s);b.alpha=if(b.isEnabled)1f else .45f}
-        if(lastDevices!=s.devices){
-            lastDevices=s.devices;devices.removeAllViews()
-            s.devices.forEach{d->button(devices,"${d.name} • ${d.rssi} dBm"+if(d.ido)" • IDO" else ""){
-                requireBle{session.inspect(d.address)}
-            }}
+        if(currentPage==3){
+            val settingsKey="${s.address}:${s.settings}:${s.epoch}"
+            if(lastSettingsKey!=settingsKey){
+                lastSettingsKey=settingsKey
+                requestedSettings=s.address?.let{address->runCatching{store.requestedSettings(address)}.getOrDefault(emptyMap())}.orEmpty()
+            }
+            deviceScreen.render(s,prefs,requestedSettings,localAlarms)
         }
-        renderLogs()
-        if(currentPage==4 && validationAddress!=s.address)renderValidation()
+        if(currentPage==4){renderLogs();if(validationAddress!=s.address)renderValidation()}
         val historyKey="${s.address}:${s.updatedAt}:${s.sync}"
         if(currentPage==1 && historyKey!=lastHistoryKey){lastHistoryKey=historyKey;renderHistory()}
     }
@@ -480,7 +435,7 @@ class BleDiagnosticActivity : Activity() {
         if(::output.isInitialized)output.text=report.filter{DiagnosticFilter.matches(it,filterDirection,filterChannel,filterOpcode)}.takeLast(80).joinToString("\n")
     }
     private fun resizeFace(){
-        wallpaperPreview?.let{view->view.layoutParams=LinearLayout.LayoutParams(dp(220),dp(view.design.height(220))).apply{gravity=android.view.Gravity.CENTER_HORIZONTAL;bottomMargin=dp(12)}}
+        if(::faceScreen.isInitialized)faceScreen.refresh()
     }
     private fun faceFile(id:String):File{
         require(id.matches(Regex("[a-f0-9-]{36}")))
@@ -499,7 +454,8 @@ class BleDiagnosticActivity : Activity() {
                 store.saveFace(LocalFace(id,name,if(duplicate)false else faceFavorite,preview.design,image!=null))
                 if(!duplicate)faceId?.let{old->if(old!=id){try{store.deleteFace(old);faceFile(old).delete()}catch(_:Exception){log("Cópia anterior mantida localmente.")}}}
                 faceId=id;faceName=name;faceFavorite=if(duplicate)false else faceFavorite
-                wallpaperLabel?.text="Salvo: $name • prévia local"
+                wallpaperLabel?.text="Salvo: $name"
+                refreshFaces()
             }catch(_:Exception){faceFile(id).delete();wallpaperLabel?.text="Não foi possível salvar o mostrador."}
         }.show()
     }
@@ -510,11 +466,9 @@ class BleDiagnosticActivity : Activity() {
             val face=faces[i]
             AlertDialog.Builder(this).setTitle(face.name).setItems(arrayOf("Editar / renomear","Alternar favorito","Excluir")){_,action->
                 when(action){
-                    0->{faceId=face.id;faceName=face.name;faceFavorite=face.favorite
-                        faceImage=if(face.image)android.graphics.BitmapFactory.decodeFile(faceFile(face.id).absolutePath)else null
-                        wallpaperPreview?.setImageBitmap(faceImage);wallpaperPreview?.design=face.design;resizeFace();wallpaperLabel?.text=face.name}
-                    1->{store.saveFace(face.copy(favorite=!face.favorite));browseFaces()}
-                    2->confirm("Excluir mostrador","Excluir a cópia local?"){store.deleteFace(face.id);faceFile(face.id).delete();if(faceId==face.id)faceId=null}
+                    0->openFace(face)
+                    1->{store.saveFace(face.copy(favorite=!face.favorite));refreshFaces();browseFaces()}
+                    2->confirm("Excluir mostrador","Excluir a cópia local?"){store.deleteFace(face.id);faceFile(face.id).delete();if(faceId==face.id)faceId=null;refreshFaces()}
                 }
             }.show()
         }.show()
@@ -532,41 +486,62 @@ class BleDiagnosticActivity : Activity() {
             startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).apply{type="image/png";putExtra(Intent.EXTRA_STREAM,uri);addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)},"Exportar prévia"))
         }catch(_:Exception){wallpaperLabel?.text="Não foi possível exportar."}
     }
+    private fun refreshAlarms(){
+        localAlarms=runCatching{store.alarms()}.getOrDefault(emptyList())
+        if(::deviceScreen.isInitialized)deviceScreen.render(state,prefs,requestedSettings,localAlarms)
+    }
     private fun alarmsDialog(){
         val alarms=store.alarms()
-        val labels=alarms.map{"%02d:%02d • %s • slot %d".format(it.hour,it.minute,it.label,it.slot+1)}+"Novo alarme local"
-        AlertDialog.Builder(this).setTitle("Alarmes locais").setItems(labels.toTypedArray()){_,i->
-            if(i==alarms.size){editAlarm(null);return@setItems}
-            val alarm=alarms[i]
-            AlertDialog.Builder(this).setTitle(alarm.label).setItems(arrayOf("Editar","Alternar ativo","Enviar ao relógio","Excluir local")){_,choice->
-                when(choice){
-                    0->editAlarm(alarm)
-                    1->{store.saveAlarm(alarm.copy(enabled=!alarm.enabled));alarmsDialog()}
-                    2->{if(alarm.slot!=0){log("Apenas o primeiro slot tem autorização experimental; quantidade de slots do XS-1 não comprovada.");return@setItems}
-                        val e=state.epoch;confirm("Enviar alarme","Pode substituir o alarme no primeiro slot do relógio."){session.control(e,alarm.packet())}}
-                    3->confirm("Excluir","Apenas do banco local?"){store.deleteAlarm(alarm.slot);alarmsDialog()}
-                }
-            }.show()
+        val labels=alarms.map{"%02d:%02d · %s".format(it.hour,it.minute,it.label)}+"Novo alarme"
+        AlertDialog.Builder(this).setTitle("Alarmes").setItems(labels.toTypedArray()){_,i->
+            if(i==alarms.size)editAlarm(null)else alarmActions(alarms[i])
         }.show()
+    }
+    private fun alarmActions(alarm:LocalAlarm){
+        AlertDialog.Builder(this).setTitle(alarm.label).setItems(arrayOf("Editar","Enviar ao relógio","Excluir local")){_,choice->
+            when(choice){
+                0->editAlarm(alarm)
+                1->sendAlarm(alarm)
+                2->confirm("Excluir alarme","Somente a cópia no celular será excluída."){store.deleteAlarm(alarm.slot);refreshAlarms()}
+            }
+        }.show()
+    }
+    private fun sendAlarm(alarm:LocalAlarm){
+        if(alarm.slot !in 0 until IdoControlProtocol.ALARM_SLOTS){
+            Toast.makeText(this,"Este alarme excede os cinco slots suportados.",Toast.LENGTH_LONG).show();return
+        }
+        val s=state
+        if(!s.ready||!s.ido){Toast.makeText(this,"Conecte o relógio para enviar.",Toast.LENGTH_SHORT).show();return}
+        confirm("Enviar alarme?","Substitui o alarme ${alarm.slot+1} no relógio."){session.control(s.epoch,alarm.packet())}
+    }
+    private fun toggleAlarm(alarm:LocalAlarm,enabled:Boolean){
+        val changed=alarm.copy(enabled=enabled)
+        store.saveAlarm(changed);refreshAlarms()
+        if(state.ready&&state.ido&&changed.slot in 0 until IdoControlProtocol.ALARM_SLOTS)session.control(state.epoch,changed.packet())
+        else Toast.makeText(this,"Salvo no celular.",Toast.LENGTH_SHORT).show()
     }
     private fun editAlarm(existing:LocalAlarm?){
         val used=store.alarms().map{it.slot}.toSet()
-        val slot=existing?.slot ?: (0..15).firstOrNull{it !in used} ?: return
+        val slot=existing?.slot ?: (0 until IdoControlProtocol.ALARM_SLOTS).firstOrNull{it !in used}
+        if(slot==null){Toast.makeText(this,"Cinco alarmes ocupados.",Toast.LENGTH_SHORT).show();return}
         val name=EditText(this).apply{setSingleLine(true);setText(existing?.label ?: "Alarme ${slot+1}")}
-        AlertDialog.Builder(this).setTitle("Nome local").setView(name).setPositiveButton("Continuar"){_,_->
-            val label=name.text.toString().trim().take(60)
+        AlertDialog.Builder(this).setTitle("Nome do alarme").setView(name).setPositiveButton("Continuar"){_,_->
+            val label=name.text.toString().trim().take(60).ifBlank{"Alarme ${slot+1}"}
             android.app.TimePickerDialog(this,{_,h,m->
                 var days=existing?.days ?: 0
                 AlertDialog.Builder(this).setTitle("Repetição").setMultiChoiceItems(arrayOf("Seg","Ter","Qua","Qui","Sex","Sáb","Dom"),BooleanArray(7){days and (1 shl it)!=0}){_,i,checked->
                     days=if(checked)days or (1 shl i) else days and (1 shl i).inv()
-                }.setPositiveButton("Salvar"){_,_->store.saveAlarm(LocalAlarm(slot,label,h,m,days,existing?.enabled ?: true));alarmsDialog()}.show()
+                }.setPositiveButton("Salvar"){_,_->
+                    val alarm=LocalAlarm(slot,label,h,m,days,existing?.enabled ?: true)
+                    store.saveAlarm(alarm);refreshAlarms();if(state.ready&&state.ido&&slot in 0 until IdoControlProtocol.ALARM_SLOTS)sendAlarm(alarm)
+                }.setNegativeButton("Cancelar",null).show()
             },existing?.hour ?: 7,existing?.minute ?: 0,true).show()
         }.setNegativeButton("Cancelar",null).show()
     }
     override fun onRequestPermissionsResult(code:Int,permissions:Array<out String>,results:IntArray) {
         super.onRequestPermissionsResult(code,permissions,results)
         if(code==120 || code==124){val action=permissionAction;permissionAction=null
-            if(results.isNotEmpty() && results.all{it==PackageManager.PERMISSION_GRANTED})action?.invoke() else log("Permissão não concedida.")
+            if(results.isNotEmpty() && results.all{it==PackageManager.PERMISSION_GRANTED})action?.invoke() else {log("Permissão não concedida.");render(state)}
         }
     }
     override fun onStart(){super.onStart();BleSessionOwner.visible(true)}
@@ -664,7 +639,8 @@ class BleDiagnosticActivity : Activity() {
                     ?: error("Imagem inválida")
                 faceImage=bitmap
                 wallpaperPreview?.setImageBitmap(bitmap)
-                wallpaperLabel?.text = "Imagem selecionada • recorte central local, dados simulados"
+                wallpaperLabel?.text = "Imagem selecionada · prévia local"
+                resizeFace()
             } catch (_: Exception) { wallpaperLabel?.text = "Não foi possível abrir a imagem." }
             return
         }
