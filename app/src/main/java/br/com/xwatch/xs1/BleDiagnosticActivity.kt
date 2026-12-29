@@ -28,6 +28,8 @@ import androidx.core.content.FileProvider
 import androidx.core.content.ContextCompat
 import java.io.File
 import org.json.JSONObject
+import android.media.AudioManager
+import android.media.ToneGenerator
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
@@ -76,6 +78,8 @@ class BleDiagnosticActivity : Activity() {
     private lateinit var readButton: Button
     private lateinit var signalButton: Button
     private lateinit var signalText: TextView
+    private var lostConnectionAlert = false
+    private lateinit var alertButton: Button
 
 
     private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
@@ -259,6 +263,18 @@ class BleDiagnosticActivity : Activity() {
                         gatt = null
                         transition(BleConnectionState.Event.CLOSED)
                         log("Conexão encerrada. Código: " + status)
+                        if (lostConnectionAlert && status != BluetoothGatt.GATT_SUCCESS) {
+                            try {
+                                ToneGenerator(AudioManager.STREAM_ALARM, 90).also { tone ->
+                                    tone.startTone(ToneGenerator.TONE_CDMA_ALERT_CALL_GUARD, 1200)
+                                    handler.postDelayed({ tone.release() }, 1500)
+                                }
+                                AlertDialog.Builder(this@BleDiagnosticActivity)
+                                    .setTitle("Relógio desconectado")
+                                    .setMessage("A conexão BLE foi perdida. Código: $status")
+                                    .setPositiveButton("Entendi", null).show()
+                            } catch (_: Exception) { log("Não foi possível emitir alerta sonoro.") }
+                        }
                         updateReconnectButton()
                 }
                 closeGatt(connection)
@@ -479,6 +495,18 @@ class BleDiagnosticActivity : Activity() {
             setPadding(dp(8), dp(8), dp(8), dp(8))
         }
         connectionActions.addView(signalText)
+        alertButton = Button(this).apply {
+            text = "Alerta de perda de conexão: desligado"
+            setOnClickListener {
+                lostConnectionAlert = !lostConnectionAlert
+                text = if (lostConnectionAlert) "Alerta de perda de conexão: ligado"
+                    else "Alerta de perda de conexão: desligado"
+                log(if (lostConnectionAlert) "Alerta de perda de conexão ativado."
+                    else "Alerta de perda de conexão desativado.")
+            }
+        }
+        styleButton(alertButton)
+        connectionActions.addView(alertButton)
 
         addSpace(18)
         root.addView(TextView(this).apply {
