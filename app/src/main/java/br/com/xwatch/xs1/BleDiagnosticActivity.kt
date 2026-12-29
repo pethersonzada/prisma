@@ -91,6 +91,19 @@ class BleDiagnosticActivity : Activity() {
         GattTransport.close(connection)
     }
     private fun clearReadTimeout() { timeouts.cancel(BleTimeouts.Kind.READ) }
+    private fun resetSession() {
+        clearConnectionTimeout()
+        clearReadTimeout()
+        readRequested = false
+        readSequence.cancel()
+        vendorReadActive = false
+        readQueue = emptyList()
+        vendorReadQueue = emptyList()
+        if (::readButton.isInitialized) readButton.isEnabled = false
+        if (::vendorReadButton.isInitialized) vendorReadButton.isEnabled = false
+        if (::signalText.isInitialized) signalText.text = "Sinal atual: ainda não medido"
+    }
+
     private fun finishRead(connection: BluetoothGatt) {
         clearReadTimeout()
         readRequested = false
@@ -242,7 +255,7 @@ class BleDiagnosticActivity : Activity() {
                     try {
                         if (!connection.discoverServices()) {
                             log("Não foi possível descobrir serviços.")
-                            clearConnectionTimeout()
+                            resetSession()
                             gatt = null
                             transition(BleConnectionState.Event.CLOSED)
                             try { connection.disconnect() } catch (_: SecurityException) { }
@@ -251,10 +264,7 @@ class BleDiagnosticActivity : Activity() {
                         }
                     } catch (_: SecurityException) {
                         log("Permissão de conexão revogada.")
-                        clearConnectionTimeout()
-                        clearReadTimeout()
-                        readRequested = false
-                        readButton.isEnabled = false
+                        resetSession()
                         gatt = null
                         transition(BleConnectionState.Event.CLOSED)
                         closeGatt(connection)
@@ -263,12 +273,7 @@ class BleDiagnosticActivity : Activity() {
                 }
             } else {
                 if (gatt === connection) {
-                        clearConnectionTimeout()
-                        clearReadTimeout()
-                        readRequested = false
-                        readSequence.cancel()
-                        readQueue = emptyList()
-                        readButton.isEnabled = false
+                        resetSession()
                         gatt = null
                         transition(BleConnectionState.Event.CLOSED)
                         log("Conexão encerrada. Código: " + status)
@@ -344,10 +349,7 @@ class BleDiagnosticActivity : Activity() {
                     log("Leituras proprietárias disponíveis sob autorização: ${vendorReadQueue.size}.")
                     log("Leituras padronizadas disponíveis: " + readQueue.size + ". Use o botão para autorizar.")
                 } else {
-                    readQueue = emptyList()
-                    readButton.isEnabled = false
-                    readRequested = false
-                    readSequence.cancel()
+                    resetSession()
                     gatt = null
                     transition(BleConnectionState.Event.DISCONNECT)
                     try { connection.disconnect() } catch (_: SecurityException) {
@@ -505,6 +507,7 @@ class BleDiagnosticActivity : Activity() {
                 val connection = gatt ?: return@setOnClickListener
                 if (readQueue.isEmpty()) return@setOnClickListener
                 if (!transition(BleConnectionState.Event.READ)) return@setOnClickListener
+                vendorReadActive = false
                 readRequested = true
                 readSequence.start(readQueue)
                 isEnabled = false
@@ -846,15 +849,7 @@ class BleDiagnosticActivity : Activity() {
     private fun disconnectCurrent() {
         reconnectPolicy.userDisconnected()
         updateReconnectButton()
-        clearConnectionTimeout()
-        clearReadTimeout()
-        readRequested = false
-        readSequence.cancel()
-        vendorReadActive = false
-        vendorReadQueue = emptyList()
-        readQueue = emptyList()
-        readButton.isEnabled = false
-        if (::signalText.isInitialized) signalText.text = "Sinal atual: ainda não medido"
+        resetSession()
         val connection = gatt ?: return
         transition(BleConnectionState.Event.DISCONNECT)
         gatt = null
@@ -877,11 +872,7 @@ class BleDiagnosticActivity : Activity() {
         updateReconnectButton()
         stopScan()
         try {
-            clearConnectionTimeout()
-            clearReadTimeout()
-            readRequested = false
-            readSequence.cancel()
-            readButton.isEnabled = false
+            resetSession()
             gatt?.disconnect()
             closeGatt(gatt)
             gatt = null
@@ -910,6 +901,7 @@ class BleDiagnosticActivity : Activity() {
             timeouts.start(BleTimeouts.Kind.CONNECTION, 20_000) {
                 if (gatt === connection) {
                     log("Tempo limite de 20 segundos. Serviços não confirmados.")
+                    resetSession()
                     gatt = null
                     transition(BleConnectionState.Event.CLOSED)
                     try { connection.disconnect(); closeGatt(connection) } catch (_: SecurityException) { closeGatt(connection) }
@@ -917,6 +909,7 @@ class BleDiagnosticActivity : Activity() {
                 }
             }
         } catch (_: SecurityException) {
+            resetSession()
             closeGatt(gatt)
             gatt = null
             transition(BleConnectionState.Event.CLOSED)
@@ -972,8 +965,7 @@ class BleDiagnosticActivity : Activity() {
         pendingBleAction.clear()
         if (receiverRegistered) { unregisterReceiver(bluetoothStateReceiver); receiverRegistered = false }
         stopScan()
-        clearConnectionTimeout()
-        clearReadTimeout()
+        resetSession()
         timeouts.cancelAll()
         val connection = gatt
         gatt = null
