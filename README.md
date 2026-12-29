@@ -49,3 +49,6 @@ Quando configurado em Settings > Secrets and variables > Actions > Repository se
 [Comparação com o Gadgetbridge VeryFit e plano de validação no XS-1](docs/compatibilidade-gadgetbridge-veryfit.md).
 As consultas IDO informativas são autorizadas individualmente e as interpretações
 de bateria detalhada e atividade são experimentais até homologação no relógio.
+
+[Validação física de bind, saída do QR e sincronização de horário](docs/validacao-entrada-xs1.md).
+As ações são manuais e experimentais; o contrato v3 está documentado, sem envio de histórico.

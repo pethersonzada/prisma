@@ -102,6 +102,18 @@ class BleDiagnosticActivity : Activity() {
     private val idoSubscribed = mutableSetOf<String>()
     private var idoPendingNotify: String? = null
     private var idoExchange: IdoQueryExchange? = null
+    private var entryCommand: IdoEntryProtocol.Command? = null
+    private var entryExchange: IdoEntryExchange? = null
+    private var entrySession = IdoEntrySession()
+    private var bindButton: Button? = null
+    private var unbindButton: Button? = null
+    private var confirmScreenButton: Button? = null
+    private var setTimeButton: Button? = null
+    private fun idoOperationLabel() = entryCommand?.label ?: idoSelectedQuery.label
+    private fun entryLog(message: String) {
+        android.util.Log.i("XWatchIdoEntry", message)
+        log(message)
+    }
     private lateinit var watchSummary: TextView
     private var standardBattery: Int? = null
     private var idoInfo: IdoDeviceInfo.Info? = null
@@ -120,13 +132,22 @@ class BleDiagnosticActivity : Activity() {
             append("\nBateria GATT: " + (standardBattery?.let { "$it%" } ?: "não consultada"))
             append("\nBateria IDO (experimental): " + (idoBattery?.summary() ?: idoInfo?.let { "${it.batteryPercent}% (identificação)" } ?: "não consultada"))
             idoLive?.let { append("\nAtividade instantânea (experimental): ${it.summary()}") }
-            append("\nDados desta sessão; não comprovam pareamento.")
+            append("\nVínculo IDO: " + when (entrySession.binding) {
+                IdoEntrySession.Binding.UNCONFIRMED -> "não confirmado"
+                IdoEntrySession.Binding.ACK_OBSERVED -> "ACK observado; verifique a tela do relógio"
+                IdoEntrySession.Binding.SCREEN_CONFIRMED -> "ACK e saída do QR confirmada pelo usuário"
+                IdoEntrySession.Binding.UNBIND_ACK -> "ACK de desvínculo; verifique no relógio"
+                IdoEntrySession.Binding.UNCERTAIN -> "resposta não reconhecida"
+            })
+            append("\nHorário: " + if (entrySession.timeAck) "ACK observado; confira o relógio" else "não confirmado")
+            append("\nEvidências limitadas à sessão atual.")
         }
     }
 
     private val idoTimeout = Runnable {
         val phase = if (idoPhase == 1) "habilitação das notificações" else "confirmação ATT e resposta"
-        log("Tempo limite na consulta IDO ${idoSelectedQuery.label}: aguardando $phase. Reconecte para evitar callbacks tardios.")
+        val message = "Tempo limite IDO ${idoOperationLabel()}: aguardando $phase. Reconecte para evitar callbacks tardios."
+        if (entryCommand != null) entryLog(message) else log(message)
         abortTimedOutSession()
     }
 
@@ -140,7 +161,7 @@ class BleDiagnosticActivity : Activity() {
         updateReconnectButton()
     }
 
-    private fun finishIdo(message: String) {
+    private fun finishIdo(message: String, receivedEntryReply: Boolean = false) {
         handler.removeCallbacks(idoTimeout)
         if (!idoActive) return
         idoActive = false
@@ -148,7 +169,12 @@ class BleDiagnosticActivity : Activity() {
         idoConnection = null
         idoPendingNotify = null
         idoExchange = null
-        log(message)
+        entryExchange = null
+        val wasEntry = entryCommand != null
+        if (!receivedEntryReply) entryCommand?.let(entrySession::transportFailed)
+        entryCommand = null
+        updateWatchSummary()
+        if (wasEntry) entryLog(message) else log(message)
         transition(BleConnectionState.Event.FINISH_READ)
         refreshConnectionStatus()
     }
@@ -183,8 +209,11 @@ class BleDiagnosticActivity : Activity() {
             if (!started) {
                 idoPendingNotify = null
                 if (channel == IdoDeviceInfo.NOTIFY) finishIdo("Não foi possível habilitar notificações IDO.")
-                else { log("Canal bulk não habilitado; continuando pelo normal."); sendIdoQuery(connection) }
-            } else log("IDO CCCD ${channel.substring(4, 8)} solicitado.")
+                else { if (entryCommand != null) entryLog("CCCD bulk não habilitado; usando canal normal.") else log("Canal bulk não habilitado; continuando pelo normal."); sendIdoQuery(connection) }
+            } else {
+                val message = "IDO CCCD ${channel.substring(4, 8)} solicitado."
+                if (entryCommand != null) entryLog(message) else log(message)
+            }
         } catch (_: SecurityException) { finishIdo("Permissão Bluetooth revogada durante configuração IDO.") }
     }
 
@@ -196,11 +225,12 @@ class BleDiagnosticActivity : Activity() {
         idoPendingNotify = null
         if (status != BluetoothGatt.GATT_SUCCESS) {
             if (channel == IdoDeviceInfo.NOTIFY) finishIdo("Falha ao habilitar notificações IDO: $status")
-            else { log("Falha no CCCD bulk ($status); continuando pelo normal."); sendIdoQuery(connection) }
+            else { if (entryCommand != null) entryLog("Falha no CCCD bulk ($status); usando canal normal.") else log("Falha no CCCD bulk ($status); continuando pelo normal."); sendIdoQuery(connection) }
             return
         }
         idoSubscribed.add(channel)
-        log("IDO CCCD ${channel.substring(4, 8)} confirmado.")
+        val message = "IDO CCCD ${channel.substring(4, 8)} confirmado."
+        if (entryCommand != null) entryLog(message) else log(message)
         enableNextIdoNotification(connection)
     }
 
@@ -211,8 +241,17 @@ class BleDiagnosticActivity : Activity() {
             finishIdo("Canal de envio IDO indisponível."); return
         }
         idoPhase = 2
-        idoExchange = IdoQueryExchange(idoSelectedQuery, idoSubscribed.toSet())
-        val packet = IdoQueries.request(idoSelectedQuery)
+        val command = entryCommand
+        val packet = if (command == null) {
+            idoExchange = IdoQueryExchange(idoSelectedQuery, idoSubscribed.toSet())
+            IdoQueries.request(idoSelectedQuery)
+        } else {
+            // O frame é gerado somente após CCCD confirmado e imediatamente antes do envio.
+            entryExchange = IdoEntryExchange(command, idoSubscribed.toSet())
+            val now = if (command == IdoEntryProtocol.Command.SET_TIME) java.time.ZonedDateTime.now() else null
+            if (now != null) entryLog("IDO hora local: $now; offset ${now.offset}; fuso não transmitido separadamente.")
+            IdoEntryProtocol.request(command, now)
+        }
         try {
             val started = if (Build.VERSION.SDK_INT >= 33) {
                 connection.writeCharacteristic(target, packet, BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT) == android.bluetooth.BluetoothStatusCodes.SUCCESS
@@ -223,8 +262,11 @@ class BleDiagnosticActivity : Activity() {
                 @Suppress("DEPRECATION")
                 connection.writeCharacteristic(target)
             }
-            if (!started) finishIdo("Não foi possível enviar a consulta informativa IDO.")
-            else log("IDO TX 0AF6: ${IdoQueries.hex(packet)}; RX em ${idoSubscribed.joinToString { it.substring(4, 8) }}.")
+            if (!started) finishIdo("Não foi possível enviar a operação IDO.")
+            else {
+                val message = "IDO TX 0AF6: ${IdoQueries.hex(packet)}; RX em ${idoSubscribed.joinToString { it.substring(4, 8) }}."
+                if (command != null) entryLog(message) else log(message)
+            }
         } catch (_: SecurityException) { finishIdo("Permissão Bluetooth revogada durante consulta IDO.") }
     }
 
@@ -233,7 +275,10 @@ class BleDiagnosticActivity : Activity() {
             characteristic.service.uuid.toString() != IdoDeviceInfo.SERVICE ||
             characteristic.uuid.toString() != IdoDeviceInfo.WRITE) return
         if (status != BluetoothGatt.GATT_SUCCESS) {
-            finishIdo("Falha na escrita da solicitação informativa IDO: $status")
+            finishIdo("Falha na escrita IDO: $status")
+        } else if (entryCommand != null) {
+            entryLog("IDO TX confirmado pelo Android (ATT, não confirmação de vínculo).")
+            entryExchange?.acknowledge()?.let(::acceptEntryReply)
         } else {
             log("IDO TX confirmado pelo Android.")
             idoExchange?.acknowledge()?.let(::acceptIdoReply)
@@ -245,6 +290,20 @@ class BleDiagnosticActivity : Activity() {
             characteristic.service.uuid.toString() != IdoDeviceInfo.SERVICE) return
         val channel = characteristic.uuid.toString()
         if (channel !in idoSubscribed) return
+        val command = entryCommand
+        if (command != null) {
+            val prefix = value.take(2).map { it.toInt() and 255 }
+            val control = prefix == listOf(4, 1) || prefix == listOf(4, 2) ||
+                prefix == listOf(3, 1) || prefix == listOf(7, 0x40)
+            if (control && value.size <= 20) {
+                entryLog("IDO RX ${channel.substring(4, 8)}: ${IdoQueries.hex(value)}")
+                if (prefix == listOf(7, 0x40)) entryLog("Evento 07 40 observado; finalidade não comprovada no XS-1, sem resposta automática.")
+            } else {
+                entryLog("IDO RX ${channel.substring(4, 8)}: ${value.size} bytes alheios ao controle, conteúdo omitido.")
+            }
+            entryExchange?.notification(channel, value)?.let(::acceptEntryReply)
+            return
+        }
         if (IdoQueries.parse(idoSelectedQuery, value) == null) {
             log("IDO RX ${channel.substring(4, 8)} ignorado: ${value.size} bytes, formato ou consulta incompatível.")
             return
@@ -261,14 +320,36 @@ class BleDiagnosticActivity : Activity() {
         finishIdo("${reply.summary()} (interpretação experimental, não confirmada para XS-1).")
     }
 
+    private fun acceptEntryReply(reply: IdoEntryProtocol.Reply) {
+        entrySession.record(reply)
+        updateWatchSummary()
+        val message = if (reply.matchesObservedAck) {
+            when (reply.command) {
+                IdoEntryProtocol.Command.BIND -> "ACK de bind compatível com VeryFit. Verifique a saída da tela QR e confirme no painel."
+                IdoEntryProtocol.Command.UNBIND -> "ACK de unbind compatível; confira o estado físico. Reconecte antes de qualquer novo bind."
+                IdoEntryProtocol.Command.SET_TIME -> "ACK de hora compatível; confirme data e horário exibidos no relógio."
+            }
+        } else "Resposta IDO não homologada (status=${reply.status}); não considerada sucesso. Reconecte se precisar repetir."
+        finishIdo(message, receivedEntryReply = true)
+        if (reply.command == IdoEntryProtocol.Command.UNBIND && reply.matchesObservedAck) abortTimedOutSession()
+    }
+
+    private fun startEntry(connection: BluetoothGatt, command: IdoEntryProtocol.Command) {
+        if (idoActive || gatt !== connection || !idoChannels || connectionState.state != BleConnectionState.State.READY ||
+            !entrySession.start(command)) return
+        entryCommand = command
+        startIdo(connection)
+    }
+
     private fun startIdo(connection: BluetoothGatt) {
         if (idoActive || gatt !== connection || connectionState.state != BleConnectionState.State.READY || !idoChannels) return
         idoActive = true
         idoPhase = 1
         idoConnection = connection
-        if (!transition(BleConnectionState.Event.READ)) { idoActive = false; idoPhase = 0; idoConnection = null; return }
+        if (!transition(BleConnectionState.Event.READ)) { idoActive = false; idoPhase = 0; idoConnection = null; entryCommand = null; return }
         handler.postDelayed(idoTimeout, 10_000)
-        log("IDO ${idoSelectedQuery.label}: preparando canais de resposta.")
+        val message = "IDO ${idoOperationLabel()}: preparando canais de resposta."
+        if (entryCommand != null) entryLog(message) else log(message)
         enableNextIdoNotification(connection)
     }
     private var vendorReadActive = false
@@ -293,6 +374,9 @@ class BleDiagnosticActivity : Activity() {
         idoConnection = null
         idoPendingNotify = null
         idoExchange = null
+        entryExchange = null
+        entryCommand = null
+        entrySession = IdoEntrySession()
         idoSubscribed.clear()
         idoChannels = false
         idoBulkChannel = false
@@ -378,7 +462,7 @@ class BleDiagnosticActivity : Activity() {
                 "Conectado. Identificando serviços Bluetooth..."
             connectionState.state == BleConnectionState.State.READING ->
                 if (signalPending) "Medindo sinal Bluetooth..."
-                else if (idoActive) "Consultando ${idoSelectedQuery.label} pelo protocolo IDO..."
+                else if (idoActive) "Executando ${idoOperationLabel()} pelo protocolo IDO..."
                 else if (vendorReadActive) "Lendo características proprietárias autorizadas..."
                 else "Lendo características GATT padronizadas..."
             connectionState.state == BleConnectionState.State.READY ->
@@ -389,6 +473,10 @@ class BleDiagnosticActivity : Activity() {
         if (::readButton.isInitialized) readButton.isEnabled = ready && readQueue.isNotEmpty()
         if (::vendorReadButton.isInitialized) vendorReadButton.isEnabled = ready && vendorReadQueue.isNotEmpty()
         idoButton?.isEnabled = ready && idoChannels
+        bindButton?.isEnabled = ready && idoChannels && entrySession.canStart(IdoEntryProtocol.Command.BIND)
+        unbindButton?.isEnabled = ready && idoChannels && entrySession.canStart(IdoEntryProtocol.Command.UNBIND)
+        setTimeButton?.isEnabled = ready && idoChannels && entrySession.canStart(IdoEntryProtocol.Command.SET_TIME)
+        confirmScreenButton?.isEnabled = ready && entrySession.binding == IdoEntrySession.Binding.ACK_OBSERVED
         if (::signalButton.isInitialized) signalButton.isEnabled = ready
         if (::connectionActions.isInitialized) {
             connectionActions.visibility = if (connectionState.state == BleConnectionState.State.DISCONNECTED) android.view.View.GONE else android.view.View.VISIBLE
@@ -831,6 +919,51 @@ class BleDiagnosticActivity : Activity() {
             }
         }
         connectionActions.addView(idoButton)
+        fun entryButton(command: IdoEntryProtocol.Command, explanation: String): Button {
+            return Button(this).apply {
+                text = command.label + " (experimental)"
+                isEnabled = false
+                styleButton(this)
+                setOnClickListener {
+                    val connection = gatt ?: return@setOnClickListener
+                    if (connectionState.state != BleConnectionState.State.READY || !entrySession.canStart(command)) return@setOnClickListener
+                    AlertDialog.Builder(this@BleDiagnosticActivity)
+                        .setTitle(command.label)
+                        .setMessage(explanation)
+                        .setNegativeButton("Cancelar", null)
+                        .setPositiveButton("Autorizar") { _, _ -> startEntry(connection, command) }
+                        .show()
+                }
+            }
+        }
+        bindButton = entryButton(IdoEntryProtocol.Command.BIND,
+            "Vincular apenas seu próprio relógio, pelo comando VeryFit de referência. Pode modificar o vínculo e os dados do dispositivo. Confirme qualquer solicitação na tela do relógio. Não há garantia de compatibilidade com o XS-1.")
+        connectionActions.addView(bindButton)
+        confirmScreenButton = Button(this).apply {
+            text = "Confirmar saída do QR Code"
+            isEnabled = false
+            styleButton(this)
+            setOnClickListener {
+                val connection = gatt ?: return@setOnClickListener
+                AlertDialog.Builder(this@BleDiagnosticActivity)
+                    .setTitle("Verificação física")
+                    .setMessage("O relógio realmente saiu da tela de QR Code e está exibindo a interface normal? Confirme somente se você observou isso.")
+                    .setNegativeButton("Ainda está no QR", null)
+                    .setPositiveButton("Sim, observei") { _, _ ->
+                        if (gatt === connection && connectionState.state == BleConnectionState.State.READY && entrySession.confirmScreen()) {
+                            updateWatchSummary()
+                            entryLog("Usuário confirmou saída física da tela QR nesta sessão.")
+                        }
+                    }.show()
+            }
+        }
+        connectionActions.addView(confirmScreenButton)
+        setTimeButton = entryButton(IdoEntryProtocol.Command.SET_TIME,
+            "Enviar a data e a hora locais do Android, no formato VeryFit de referência, após confirmação física do vínculo. O formato conhecido não inclui fuso separado.")
+        connectionActions.addView(setTimeButton)
+        unbindButton = entryButton(IdoEntryProtocol.Command.UNBIND,
+            "Desvincular pode restaurar a tela QR ou causar perda de dados. O comando 04 02 é uma hipótese simétrica do fork, sem captura de sucesso. Use apenas se quiser desfazer este vínculo experimental.")
+        connectionActions.addView(unbindButton)
         signalButton = Button(this).apply {
             text = "Medir sinal Bluetooth"
             setOnClickListener {
