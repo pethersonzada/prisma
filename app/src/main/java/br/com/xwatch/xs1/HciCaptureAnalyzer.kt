@@ -2,12 +2,13 @@ package br.com.xwatch.xs1
 
 /** Offline, read-only summary of Android btsnoop HCI capture files. */
 object HciCaptureAnalyzer {
-    data class Summary(val records: Int, val acl: Int, val att: Map<Int, Int>) {
+    data class Summary(val records: Int, val acl: Int, val att: Map<Int, Int>, val handles: Map<String, Int>) {
         fun display(): String = buildString {
             append("Registros HCI: $records; pacotes ACL: $acl\n")
             att.toSortedMap().forEach { (opcode, count) ->
                 append("Opcode ATT 0x%02X: %d\n".format(opcode, count))
             }
+            handles.toSortedMap().forEach { (key, count) -> append("Handle $key: $count\n") }
             append("Somente pacotes ATT completos em ACL são contabilizados.\n")
             append("Nenhum endereço, chave ou payload é exibido.")
         }
@@ -28,6 +29,7 @@ object HciCaptureAnalyzer {
         var records = 0
         var acl = 0
         val att = sortedMapOf<Int, Int>()
+        val handles = sortedMapOf<String, Int>()
         while (pos < bytes.size) {
             require(bytes.size - pos >= 24 && records < 100_000) { "Captura incompleta ou excessiva" }
             val original = be32(bytes, pos)
@@ -47,10 +49,15 @@ object HciCaptureAnalyzer {
                     le16(bytes, start + 5) <= payload - 4) {
                     val opcode = bytes[start + 9].toInt() and 255
                     att[opcode] = (att[opcode] ?: 0) + 1
+                    if (opcode in setOf(0x0A, 0x12, 0x1B, 0x1D, 0x52) &&
+                        le16(bytes, start + 5) >= 3 && n >= 12) {
+                        val key = "0x%04X / opcode 0x%02X".format(le16(bytes, start + 10), opcode)
+                        handles[key] = (handles[key] ?: 0) + 1
+                    }
                 }
             }
             pos = start + n
         }
-        return Summary(records, acl, att)
+        return Summary(records, acl, att, handles)
     }
 }
