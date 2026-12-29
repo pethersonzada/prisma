@@ -424,12 +424,12 @@ class BleDiagnosticActivity : Activity() {
                             log("QR Code lido. Conteúdo disponível para análise.")
                             AlertDialog.Builder(this@BleDiagnosticActivity)
                                 .setTitle("QR Code do XS-1")
-                                .setMessage(value.take(4000) + "\\n\\nO QR Code ainda não foi validado como credencial de conexão Bluetooth.")
+                                .setMessage(value.take(4000) + "\n\nO QR Code ainda não foi validado como credencial de conexão Bluetooth.")
                                 .setPositiveButton("Fechar", null)
                                 .setNeutralButton("Compartilhar") { _, _ ->
                                     startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).apply {
                                         type = "text/plain"
-                                        putExtra(Intent.EXTRA_TEXT, value)
+                                        putExtra(Intent.EXTRA_TEXT, "QR Code capturado. Compartilhamento bruto desativado por segurança.")
                                     }, "Compartilhar conteúdo do QR Code"))
                                 }.show()
                         }
