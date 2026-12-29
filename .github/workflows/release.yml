@@ -114,23 +114,26 @@ jobs:
           AAPT="$(find "$ANDROID_HOME/build-tools" -name aapt -type f | sort -V | tail -n 1)"
           NEW_CERT="$("$SIGNER" verify --print-certs "$APK" | sed -nE 's/.*certificate SHA-256 digest:[[:space:]]*([[:xdigit:]]{64}).*/\1/p' | head -n 1)"
           [[ "$NEW_CERT" =~ ^[[:xdigit:]]{64}$ ]] || { echo "::error::Certificado do novo APK indisponível ou inválido."; exit 1; }
-          # A referência vem de um secret configurado fora do repositório.
-          # Comparar apenas com releases anteriores não protege a primeira publicação
-          # nem detecta um histórico inteiro assinado por outra chave.
-          [[ "$EXPECTED_CERT" =~ ^[[:xdigit:]]{64}$ ]] || {
-            echo "::error::Configure XWATCH_SIGNING_CERT_SHA256 com os 64 dígitos hexadecimais do certificado confiável."
-            exit 1
-          }
-          [[ "${NEW_CERT,,}" == "${EXPECTED_CERT,,}" ]] || {
-            echo "::error::Certificado do APK diverge do certificado confiável configurado."
-            exit 1
-          }
+          # Se houver uma referência independente, ela continua obrigatória.
+          # Para instalações existentes sem esse secret, a continuidade é
+          # conferida abaixo contra TODOS os APKs previamente publicados.
+          if [[ -n "$EXPECTED_CERT" ]]; then
+            [[ "$EXPECTED_CERT" =~ ^[[:xdigit:]]{64}$ ]] || {
+              echo "::error::XWATCH_SIGNING_CERT_SHA256 deve conter 64 dígitos hexadecimais."
+              exit 1
+            }
+            [[ "${NEW_CERT,,}" == "${EXPECTED_CERT,,}" ]] || {
+              echo "::error::Certificado do APK diverge do certificado confiável configurado."
+              exit 1
+            }
+          fi
           NEW_CODE="$("$AAPT" dump badging "$APK" | sed -n "s/.*versionCode='\([0-9]*\)'.*/\1/p" | head -n 1)"
           [[ "$NEW_CODE" == "$VERSION_CODE" ]] || { echo "::error::versionCode do APK diverge da entrada."; exit 1; }
           mkdir -p "$RUNNER_TEMP/releases-anteriores"
           gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq '.[] | select(.draft == false) | .assets[]? | select(.name | endswith(".apk")) | .id' > "$RUNNER_TEMP/releases-anteriores/ids.txt"
           if [[ ! -s "$RUNNER_TEMP/releases-anteriores/ids.txt" ]]; then
-            echo "Primeira publicação com APK; não há certificado anterior para comparar."
+            echo "::error::Nenhum APK anterior disponível para confirmar a continuidade da assinatura."
+            exit 1
           else
             while read -r ASSET_ID; do
               OLD="$RUNNER_TEMP/releases-anteriores/$ASSET_ID.apk"
