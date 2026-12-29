@@ -96,6 +96,7 @@ class BleDiagnosticActivity : Activity() {
     private var idoPhase = 0
     private var idoConnection: BluetoothGatt? = null
     private var idoButton: Button? = null
+    private var idoSelectedQuery = IdoQueries.Query.DEVICE_INFO
     private val idoTimeout = Runnable { finishIdo("Consulta IDO encerrada por tempo limite.") }
     private fun finishIdo(message: String) {
         handler.removeCallbacks(idoTimeout)
@@ -124,15 +125,15 @@ class BleDiagnosticActivity : Activity() {
         idoPhase = 2
         try {
             val started = if (Build.VERSION.SDK_INT >= 33) {
-                connection.writeCharacteristic(target, IdoDeviceInfo.request, BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT) == android.bluetooth.BluetoothStatusCodes.SUCCESS
+                connection.writeCharacteristic(target, IdoQueries.request(idoSelectedQuery), BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT) == android.bluetooth.BluetoothStatusCodes.SUCCESS
             } else {
                 @Suppress("DEPRECATION")
-                target.value = IdoDeviceInfo.request
+                target.value = IdoQueries.request(idoSelectedQuery)
                 @Suppress("DEPRECATION")
                 connection.writeCharacteristic(target)
             }
             if (!started) finishIdo("Não foi possível enviar a consulta informativa IDO.")
-            else log("Consulta IDO 02 01 enviada; aguardando resposta por notificação.")
+            else log("IDO TX 0AF6: ${IdoQueries.hex(IdoQueries.request(idoSelectedQuery))}; aguardando RX 0AF7.")
         } catch (_: SecurityException) { finishIdo("Permissão Bluetooth revogada durante consulta IDO.") }
     }
     private fun onIdoWrite(connection: BluetoothGatt, characteristic: BluetoothGattCharacteristic, status: Int) {
@@ -143,8 +144,10 @@ class BleDiagnosticActivity : Activity() {
     private fun onIdoNotification(connection: BluetoothGatt, characteristic: BluetoothGattCharacteristic, value: ByteArray) {
         if (!idoActive || idoConnection !== connection || gatt !== connection || idoPhase != 2 ||
             characteristic.uuid.toString() != IdoDeviceInfo.NOTIFY) return
-        val decoded = IdoDeviceInfo.decode(value) ?: return
-        finishIdo(decoded.summary() + " (interpretação experimental, não confirmada para XS-1).")
+        log("IDO RX ${characteristic.uuid}: ${IdoQueries.hex(value)}")
+        val reply = IdoQueries.parse(idoSelectedQuery, value) ?: return
+        val summary = reply.deviceInfo?.summary() ?: "Resposta ${idoSelectedQuery.label}: ${reply.rawHex}"
+        finishIdo("$summary (interpretação experimental, não confirmada para XS-1).")
     }
     private fun startIdo(connection: BluetoothGatt) {
         if (idoActive || gatt !== connection || connectionState.state != BleConnectionState.State.READY) return
@@ -672,11 +675,22 @@ class BleDiagnosticActivity : Activity() {
             setOnClickListener {
                 val connection = gatt ?: return@setOnClickListener
                 if (connectionState.state != BleConnectionState.State.READY) return@setOnClickListener
+                val options = IdoQueries.Query.values()
                 AlertDialog.Builder(this@BleDiagnosticActivity)
-                    .setTitle("Consulta informativa IDO")
-                    .setMessage("Enviar exclusivamente 02 01 pela característica 0AF6 e receber resposta em 0AF7. A operação escreve uma solicitação GATT, sem alterar configurações ou firmware. Compatibilidade com XS-1 ainda não confirmada. Autorizar?")
-                    .setNegativeButton("Cancelar", null)
-                    .setPositiveButton("Consultar") { _, _ -> startIdo(connection) }
+                    .setTitle("Selecionar consulta IDO")
+                    .setItems(options.map { "02 %02X - %s".format(it.code, it.label) }.toTypedArray()) { _, index ->
+                        val selected = options[index]
+                        AlertDialog.Builder(this@BleDiagnosticActivity)
+                            .setTitle("Autorizar consulta IDO")
+                            .setMessage("Enviar 02 %02X por 0AF6 e receber em 0AF7. Comando experimental informativo. Autorizar?".format(selected.code))
+                            .setNegativeButton("Cancelar", null)
+                            .setPositiveButton("Consultar") { _, _ ->
+                                if (gatt === connection && connectionState.state == BleConnectionState.State.READY) {
+                                    idoSelectedQuery = selected
+                                    startIdo(connection)
+                                }
+                            }.show()
+                    }
                     .show()
             }
         }
