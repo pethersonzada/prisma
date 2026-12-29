@@ -651,6 +651,23 @@ class BleDiagnosticActivity : Activity() {
         })
         advancedTools.addView(TextView(this).apply { minHeight = dp(10) })
         advancedTools.addView(Button(this).apply {
+            text = "Exportar evidências de hardware (JSON)"
+            styleButton(this)
+            setOnClickListener {
+                if (report.isEmpty()) {
+                    log("Conecte ao relógio e descubra serviços GATT antes de exportar evidências.")
+                    return@setOnClickListener
+                }
+                val evidence = HardwareInvestigationReport.json(
+                    report.joinToString("\n"), BuildConfig.VERSION_NAME, System.currentTimeMillis())
+                startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).apply {
+                    type = "application/json"
+                    putExtra(Intent.EXTRA_TEXT, evidence)
+                }, "Compartilhar evidências de investigação"))
+            }
+        })
+        advancedTools.addView(TextView(this).apply { minHeight = dp(10) })
+        advancedTools.addView(Button(this).apply {
             text = "Salvar sessão"
             styleButton(this)
             setOnClickListener {
