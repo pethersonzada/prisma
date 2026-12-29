@@ -74,6 +74,7 @@ class BleDiagnosticActivity : Activity() {
     private val readSequence = GattReadSequence<BluetoothGattCharacteristic>()
     private var readQueue = emptyList<BluetoothGattCharacteristic>()
     private lateinit var readButton: Button
+    private lateinit var signalButton: Button
 
 
     private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
@@ -202,7 +203,13 @@ class BleDiagnosticActivity : Activity() {
         handler,
         ::handleConnectionStateChange,
         ::handleServicesDiscovered,
-        ::recordRead
+        ::recordRead,
+        { connection, rssi, status ->
+            if (gatt === connection) {
+                if (status == BluetoothGatt.GATT_SUCCESS) log("Sinal BLE atual: $rssi dBm.")
+                else log("Falha ao medir sinal BLE: código $status.")
+            }
+        }
     )
 
         private fun handleConnectionStateChange(connection: BluetoothGatt, status: Int, newState: Int) {
@@ -444,6 +451,24 @@ class BleDiagnosticActivity : Activity() {
             styleButton(this)
         }
         connectionActions.addView(readButton)
+        signalButton = Button(this).apply {
+            text = "Medir sinal Bluetooth"
+            setOnClickListener {
+                val connection = gatt ?: return@setOnClickListener
+                if (connectionState.state != BleConnectionState.State.READY) {
+                    log("Aguarde a conexão ficar pronta para medir o sinal.")
+                    return@setOnClickListener
+                }
+                try {
+                    if (!connection.readRemoteRssi()) log("Não foi possível iniciar a medição de sinal.")
+                } catch (_: SecurityException) {
+                    log("Permissão Bluetooth revogada durante medição de sinal.")
+                }
+            }
+        }
+        styleButton(signalButton)
+        connectionActions.addView(signalButton)
+
         addSpace(18)
         root.addView(TextView(this).apply {
             text = "DIAGNÓSTICO"
