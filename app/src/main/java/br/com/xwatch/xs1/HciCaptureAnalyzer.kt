@@ -2,9 +2,9 @@ package br.com.xwatch.xs1
 
 /** Offline, read-only summary of Android btsnoop HCI capture files. */
 object HciCaptureAnalyzer {
-    data class Summary(val records: Int, val acl: Int, val att: Map<Int, Int>, val handles: Map<String, Int>, val uuids: Map<String, String>) {
+    data class Summary(val records: Int, val acl: Int, val att: Map<Int, Int>, val handles: Map<String, Int>, val uuids: Map<String, String>, val connectionCount: Int) {
         fun display(): String = buildString {
-            append("Registros HCI: $records; pacotes ACL: $acl\n")
+            append("Registros HCI: $records; pacotes ACL: $acl; conexões ACL observadas: $connectionCount\n")
             att.toSortedMap().forEach { (opcode, count) ->
                 append("Opcode ATT 0x%02X: %d\n".format(opcode, count))
             }
@@ -32,6 +32,7 @@ object HciCaptureAnalyzer {
         val att = sortedMapOf<Int, Int>()
         val handles = sortedMapOf<String, Int>()
         val uuids = sortedMapOf<String, String>()
+        val connectionHandles = mutableSetOf<Int>()
         while (pos < bytes.size) {
             require(bytes.size - pos >= 24 && records < 100_000) { "Captura incompleta ou excessiva" }
             val original = be32(bytes, pos)
@@ -43,6 +44,7 @@ object HciCaptureAnalyzer {
             records++
             if (n >= 10 && (bytes[start].toInt() and 255) == 2) {
                 acl++
+                connectionHandles.add(le16(bytes, start + 1) and 0x0FFF)
                 val boundary = (le16(bytes, start + 1) shr 12) and 3
                 val payload = le16(bytes, start + 3)
                 if (boundary != 1 && payload >= 5 && payload <= n - 5 &&
@@ -76,6 +78,6 @@ object HciCaptureAnalyzer {
             }
             pos = start + n
         }
-        return Summary(records, acl, att, handles, uuids)
+        return Summary(records, acl, att, handles, uuids, connectionHandles.size)
     }
 }
