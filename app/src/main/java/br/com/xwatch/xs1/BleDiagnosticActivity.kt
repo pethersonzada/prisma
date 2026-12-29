@@ -104,6 +104,7 @@ class BleDiagnosticActivity : Activity() {
         idoActive = false
         idoPhase = 0
         idoConnection = null
+        refreshConnectionStatus()
         log(message)
         if (connectionState.state == BleConnectionState.State.READING) transition(BleConnectionState.Event.FINISH_READ)
         if (connectionState.state == BleConnectionState.State.READY) {
@@ -145,7 +146,11 @@ class BleDiagnosticActivity : Activity() {
         if (!idoActive || idoConnection !== connection || gatt !== connection || idoPhase != 2 ||
             characteristic.uuid.toString() != IdoDeviceInfo.NOTIFY) return
         log("IDO RX ${characteristic.uuid}: ${IdoQueries.hex(value)}")
-        val reply = IdoQueries.parse(idoSelectedQuery, value) ?: return
+        val reply = IdoQueries.parse(idoSelectedQuery, value)
+        if (reply == null) {
+            log("IDO RX ignorado: resposta incompatível ou inválida para ${idoSelectedQuery.label}.")
+            return
+        }
         val summary = reply.deviceInfo?.summary() ?: "Resposta ${idoSelectedQuery.label}: ${reply.rawHex}"
         finishIdo("$summary (interpretação experimental, não confirmada para XS-1).")
     }
@@ -164,6 +169,7 @@ class BleDiagnosticActivity : Activity() {
         idoActive = true
         idoPhase = 1
         idoConnection = connection
+        refreshConnectionStatus()
         readButton.isEnabled = false
         vendorReadButton.isEnabled = false
         idoButton?.isEnabled = false
@@ -272,7 +278,8 @@ class BleDiagnosticActivity : Activity() {
             connectionState.state == BleConnectionState.State.DISCOVERING ->
                 "Conectado. Identificando serviços Bluetooth..."
             connectionState.state == BleConnectionState.State.READING ->
-                if (vendorReadActive) "Lendo características proprietárias autorizadas..."
+                if (idoActive) "Consultando ${idoSelectedQuery.label} pelo protocolo IDO..."
+                else if (vendorReadActive) "Lendo características proprietárias autorizadas..."
                 else "Lendo características GATT padronizadas..."
             connectionState.state == BleConnectionState.State.READY ->
                 "Serviços identificados. Você pode ler os dados básicos."
