@@ -207,7 +207,7 @@ class BleSession(context: Context) {
         append("\nHEX 02 02 completo: ").append(faceFeaturesHex ?: "indisponível")
         append("\nHEX 02 07 completo: ").append(faceExtendedHex ?: "indisponível")
         lastFaceTimeoutDiagnostic?.let {
-            append("\nÚltimo timeout de mostradores (sessão anterior):\n")
+            append("\nÚltimo timeout de mostradores (sessão interrompida):\n")
             append(it).append("\n")
         }
         append("\nTransferência IWF bloqueada; protocolo não homologado.\n")
@@ -284,6 +284,9 @@ class BleSession(context: Context) {
                 idoSelectedQuery == IdoQueries.Query.EXTENDED_FEATURES)) {
             lastFaceTimeoutDiagnostic = buildString {
                 append("Consulta interrompida por timeout: ").append(idoSelectedQuery.name).append("\n")
+                append("Fase do transporte: ").append(if (idoPhase == 1) "habilitação de notificações" else "confirmação ATT ou resposta").append("\n")
+                append("Estado BLE no momento do timeout: ").append(connectionState.state.name).append("\n")
+                append("Canais IDO identificados: ").append(if (idoChannels) "sim" else "não").append("\n")
                 append("Coletado em: ").append(java.time.Instant.ofEpochMilli(System.currentTimeMillis())).append("\n")
                 append(WatchfaceCompatibility.Evidence(idoInfo, faceFeaturesHex, faceExtendedHex).summary())
                 append("\nHEX 02 02 completo: ").append(faceFeaturesHex ?: "indisponível")
