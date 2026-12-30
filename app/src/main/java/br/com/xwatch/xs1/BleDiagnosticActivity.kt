@@ -205,6 +205,7 @@ class BleDiagnosticActivity : Activity() {
             FaceScreen.Action.DUPLICATE->saveFaceDialog(true)
             FaceScreen.Action.LIBRARY->browseFaces()
             FaceScreen.Action.EXPORT->exportFace()
+            FaceScreen.Action.EXPORT_IWF->exportLocalIwf()
             FaceScreen.Action.NEW->{
                 faceId=null;faceName="Meu mostrador";faceFavorite=false;faceImage=null
                 wallpaperPreview?.setImageDrawable(null);wallpaperPreview?.design=FaceDesign()
@@ -481,6 +482,40 @@ class BleDiagnosticActivity : Activity() {
             }.show()
         }.show()
     }
+    private fun exportLocalIwf() {
+        val view = wallpaperPreview ?: return
+        if (view.width <= 0 || view.height <= 0) {
+            faceScreen.message.text = "Prévia indisponível para exportação."
+            return
+        }
+        try {
+            val bitmap = android.graphics.Bitmap.createBitmap(
+                view.width, view.height, android.graphics.Bitmap.Config.ARGB_8888
+            )
+            val png = java.io.ByteArrayOutputStream()
+            try {
+                view.draw(android.graphics.Canvas(bitmap))
+                check(bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, png))
+            } finally {
+                bitmap.recycle()
+            }
+            val data = IwfWatchfaceTransfer.createLocalContainer(
+                faceName.ifBlank { "Meu mostrador" }.take(80), png.toByteArray()
+            )
+            val file = File(cacheDir, "prisma-mostrador-local.iwf")
+            file.writeBytes(data)
+            val uri = FileProvider.getUriForFile(this, "${BuildConfig.APPLICATION_ID}.provider", file)
+            startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).apply {
+                type = "application/octet-stream"
+                putExtra(Intent.EXTRA_STREAM, uri)
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }, "Compartilhar IWF local"))
+            faceScreen.message.text = "Contêiner IWF local exportado. Não homologado para instalação no XS-1."
+        } catch (e: Exception) {
+            faceScreen.message.text = "Falha ao exportar IWF local: ${e.message?.take(80) ?: "erro desconhecido"}"
+        }
+    }
+
     private fun exportFace(){
         val view=wallpaperPreview ?: return
         if(view.width<=0 || view.height<=0)return

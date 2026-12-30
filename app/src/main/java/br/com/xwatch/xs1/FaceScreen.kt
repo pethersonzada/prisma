@@ -10,7 +10,7 @@ import android.widget.*
 
 /** Watchface Studio: everything here is an offline composition, never a BLE resource. */
 internal class FaceScreen(context:Context,private val action:(Action)->Unit):LinearLayout(context){
-    enum class Action { IMPORT_IWF,CHECK_COMPATIBILITY,IMAGE,SAVE,DUPLICATE,LIBRARY,EXPORT,NEW }
+    enum class Action { IMPORT_IWF,CHECK_COMPATIBILITY,IMAGE,SAVE,DUPLICATE,LIBRARY,EXPORT,EXPORT_IWF,NEW }
     private val ui=ProductUi(context)
     val preview=WatchfacePreview(context).apply{
         background=ui.shape(0xff232629.toInt(),24);clipToOutline=true
@@ -84,6 +84,7 @@ internal class FaceScreen(context:Context,private val action:(Action)->Unit):Lin
         }
         fold("Complicações",complications)
         val utilities=ui.row();ui.weighted(utilities,ui.action("Duplicar"){action(Action.DUPLICATE)},8);ui.weighted(utilities,ui.action("Exportar PNG"){action(Action.EXPORT)});ui.add(this,utilities,12)
+        ui.add(this,ui.action("Exportar contêiner IWF local"){action(Action.EXPORT_IWF)},8)
         ui.add(this,ui.action("Salvar mostrador",true){action(Action.SAVE)},0)
         refresh()
     }
