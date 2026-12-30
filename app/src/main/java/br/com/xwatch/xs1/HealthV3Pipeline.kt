@@ -20,8 +20,8 @@ class HealthV3Pipeline(
     private var index=0
     val progress: String get() = when(phase) {
         Phase.SIZES -> "Consultando histórico"
-        Phase.DONE -> "Histórico atualizado"
-        else -> "Sincronizando ${types[index].label} · ${index+1}/${types.size}"
+        Phase.DONE -> if(failed.isEmpty())"Histórico atualizado" else "Histórico parcial"
+        else -> "Sincronizando ${types[index].label} · ${index+1}/${types.size}" + if(failed.isEmpty())"" else " · Falhou: ${failed.joinToString(", ")}"
     }
     companion object {
         // Only types with a strict parser and known persistence layout.
@@ -31,6 +31,22 @@ class HealthV3Pipeline(
     private var staged:List<IdoHealthV3.Metric> = emptyList()
     private var stagedSport:IdoHealthV3.SportDay?=null
     private var count=0
+    private val failed=linkedSetOf<String>()
+    val failures:List<String> get()=failed.toList()
+    fun expects(header:IdoHealthV3.Header)=phase!=Phase.DONE &&
+        header.sequence==expected && header.command==(if(phase==Phase.SIZES)5 else 4)
+    /** Called only after ATT is settled. No records/offset from the failed block are committed. */
+    fun failCurrent():Next {
+        check(phase!=Phase.DONE)
+        staged=emptyList();stagedSport=null
+        if(phase==Phase.SIZES){failed.add("Tamanhos");phase=Phase.DONE;return Next.Done(count)}
+        failed.add(types[index].label)
+        return if(phase==Phase.START)request(IdoHealthV3.Operation.STOP) else advanceType()
+    }
+    private fun advanceType():Next {
+        staged=emptyList();stagedSport=null;index++
+        return if(index==types.size){phase=Phase.DONE;Next.Done(count)} else request(IdoHealthV3.Operation.START)
+    }
     fun first():ByteArray=IdoHealthV3.sizes(expected,emptyMap())
     fun receive(frame:ByteArray):Next {
         check(phase!=Phase.DONE)
@@ -58,8 +74,8 @@ class HealthV3Pipeline(
                 // Committed records are deduplicated, but unknown device offset units stay at zero.
                 if(staged.isNotEmpty())persist(types[index],staged)
                 stagedSport?.let { checkNotNull(persistSport)(it);count++ }
-                count+=staged.size;staged=emptyList();stagedSport=null;index++
-                if(index==types.size){phase=Phase.DONE;Next.Done(count)} else request(IdoHealthV3.Operation.START)
+                count+=staged.size
+                advanceType()
             }
             Phase.DONE->error("Já concluído")
         }
@@ -70,3 +86,4 @@ class HealthV3Pipeline(
         return Next.Send(IdoHealthV3.transfer(expected,types[index],operation,0))
     }
 }
+

@@ -6,21 +6,34 @@ import org.junit.Test
 class CompanionSyncPlanTest {
     @Test fun ordersAllStepsAndRejectsOutOfOrderCompletion() {
         val plan=CompanionSyncPlan(includeTime=true,includeHistory=true)
+        assertEquals(CompanionSyncPlan.Step.STANDARD_BATTERY,plan.current)
+        plan.complete(CompanionSyncPlan.Step.STANDARD_BATTERY)
         assertEquals(CompanionSyncPlan.Step.BATTERY,plan.current)
         assertThrows(IllegalStateException::class.java){plan.complete(CompanionSyncPlan.Step.HISTORY)}
         plan.complete(CompanionSyncPlan.Step.BATTERY)
+        plan.complete(CompanionSyncPlan.Step.INFO)
         assertEquals(CompanionSyncPlan.Step.TIME,plan.current)
         plan.complete(CompanionSyncPlan.Step.TIME)
         assertEquals(CompanionSyncPlan.Step.ACTIVITY,plan.current)
         plan.complete(CompanionSyncPlan.Step.ACTIVITY)
         assertEquals(CompanionSyncPlan.Step.HISTORY,plan.current)
-        assertTrue(plan.progress.endsWith("4/4"))
+        assertTrue(plan.progress.endsWith("6/6"))
         plan.complete(CompanionSyncPlan.Step.HISTORY)
         assertNull(plan.current)
     }
     @Test fun noAutomaticBindOrUnavailableHistory() {
         val plan=CompanionSyncPlan(includeTime=false,includeHistory=false)
-        assertEquals(listOf(CompanionSyncPlan.Step.BATTERY,CompanionSyncPlan.Step.ACTIVITY),plan.steps)
+        assertEquals(listOf(CompanionSyncPlan.Step.STANDARD_BATTERY,CompanionSyncPlan.Step.BATTERY,CompanionSyncPlan.Step.INFO,CompanionSyncPlan.Step.ACTIVITY),plan.steps)
+    }
+    @Test fun optionalFailureContinuesAndReportsPartial() {
+        val plan=CompanionSyncPlan(false,false)
+        plan.complete(CompanionSyncPlan.Step.STANDARD_BATTERY)
+        plan.complete(CompanionSyncPlan.Step.BATTERY,false)
+        assertEquals(CompanionSyncPlan.Step.INFO,plan.current)
+        plan.complete(CompanionSyncPlan.Step.INFO)
+        plan.complete(CompanionSyncPlan.Step.ACTIVITY)
+        assertFalse(plan.successful)
+        assertTrue(plan.summary.contains("Bateria detalhada"))
     }
     @Test fun alarmsAndRestartAreStrictlyAllowed() {
         for(slot in 0 until 5){
@@ -49,3 +62,4 @@ class CompanionSyncPlanTest {
         assertThrows(IllegalArgumentException::class.java){IdoHealthV3.metrics(IdoHealthV3.Block(type,2,header,ByteArray(5)))}
     }
 }
+

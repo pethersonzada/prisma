@@ -90,7 +90,7 @@ class XWatchConnectionService : Service() {
             if (observer == null) observer = scope.launch {
                 active.state.collect { state ->
                     if (!allowed()) { stopSelf(); return@collect }
-                    val key = "${state.connection}|${state.name}|${state.battery}|${state.updatedAt}|${state.reconnect}"
+                    val key = "${state.connection}|${state.name}|${state.battery}|${state.updatedAt}|${state.reconnect}|${state.syncing}"
                     if (key != previous) {
                         previous = key
                         try { getSystemService(NotificationManager::class.java).notify(ID,notification(state)) }
@@ -110,11 +110,17 @@ class XWatchConnectionService : Service() {
         val connected = state.connection != BleConnectionState.State.DISCONNECTED
         val action = if (connected) DISCONNECT else RECONNECT
         val command = PendingIntent.getService(this,1,Intent(this,XWatchConnectionService::class.java).setAction(action),PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+        val label=when {
+            state.syncing -> "Sincronizando"
+            state.connected -> "Conectado"
+            connected -> "Conectando"
+            else -> "Desconectado"
+        }
         val updated = if (state.updatedAt > 0) java.text.DateFormat.getTimeInstance(java.text.DateFormat.SHORT).format(java.util.Date(state.updatedAt)) else "—"
         return Notification.Builder(this,CHANNEL)
             .setSmallIcon(R.drawable.ic_xwatch_notification)
             .setContentTitle(state.name)
-            .setContentText("${state.status} • bateria ${state.battery?.let { "$it%" } ?: "—"} • $updated")
+            .setContentText("${label} • bateria ${state.battery?.let { "$it%" } ?: "—"} • $updated")
             .setContentIntent(open).setOnlyAlertOnce(true).setOngoing(true)
             .setVisibility(Notification.VISIBILITY_PRIVATE)
             .addAction(Notification.Action.Builder(null,if(connected) "Desconectar" else "Reconectar",command).build())
@@ -133,3 +139,4 @@ class XWatchConnectionService : Service() {
         private const val DISCONNECT = "br.com.xwatch.xs1.DISCONNECT"
     }
 }
+

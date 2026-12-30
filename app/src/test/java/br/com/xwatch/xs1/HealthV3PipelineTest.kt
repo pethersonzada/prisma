@@ -52,6 +52,18 @@ class HealthV3PipelineTest {
         assertEquals(3,seq)
         assertEquals(1,attempts)
     }
+    @Test fun failedTypeDiscardsStagedDataAndContinues(){
+        var seq=0;var count=0
+        val pipeline=HealthV3Pipeline({++seq}){_,samples->count+=samples.size}
+        pipeline.first();pipeline.receive(reply(5,1,byteArrayOf(1,0,0,0)))
+        val cleanup=pipeline.failCurrent() as HealthV3Pipeline.Next.Send
+        assertEquals(1,cleanup.frame[12].toInt())
+        assertFalse(pipeline.expects(IdoHealthV3.Header(4,2)))
+        val next=pipeline.receive(reply(4,3,byteArrayOf(1,3,0))) as HealthV3Pipeline.Next.Send
+        assertEquals(1,next.frame[13].toInt())
+        assertEquals(0,count)
+        assertEquals(listOf(IdoHealthV3.Type.HR.label),pipeline.failures)
+    }
     @Test fun noDataStopsBeforeStart(){
         var seq=0
         val pipeline=HealthV3Pipeline({++seq}){_,_->fail("Unexpected persistence")}
@@ -67,3 +79,4 @@ class HealthV3PipelineTest {
         assertThrows(IllegalArgumentException::class.java){IdoHealthV3.sport(block.copy(data=ByteArray(19)))}
     }
 }
+
