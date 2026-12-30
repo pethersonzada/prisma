@@ -201,6 +201,8 @@ class BleSession(context: Context) {
             append("\nMostradores IWF: " + faceEvidence.status.name)
             append("\nCapacidades BLE: " + if (faceFeaturesHex != null) "resposta recebida" else "não consultadas")
             append("\nCapacidades estendidas: " + if (faceExtendedHex != null) "resposta recebida" else "não consultadas")
+            faceFeaturesHex?.let { append("\nHEX capacidades (02 02): " + it.take(160)) }
+            faceExtendedHex?.let { append("\nHEX estendidas (02 07): " + it.take(160)) }
             append("\nTransferência IWF: bloqueada, protocolo não homologado")
             append("\nEvidências limitadas à sessão atual.")
         }
