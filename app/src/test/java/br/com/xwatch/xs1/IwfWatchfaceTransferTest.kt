@@ -16,6 +16,26 @@ class IwfWatchfaceTransferTest {
             json.copyInto(this,48)
         }
     }
+    @Test fun localContainerRoundTrip() {
+        val png = byteArrayOf(-119, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 0)
+        val container = IwfWatchfaceTransfer.createLocalContainer("Meu mostrador", png)
+        val result = IwfWatchfaceTransfer.inspect(container)
+        assertEquals("Meu mostrador", result.name)
+        assertEquals("não homologado", result.model)
+        assertEquals(2, result.entries)
+        assertEquals(-1, result.cloudVersion)
+        assertFalse(result.compressed)
+    }
+
+    @Test fun localContainerRejectsInvalidPng() {
+        assertThrows(IllegalArgumentException::class.java) {
+            IwfWatchfaceTransfer.createLocalContainer("Teste", ByteArray(12))
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            IwfWatchfaceTransfer.createLocalContainer("", byteArrayOf(-119, 80, 78, 71, 13, 10, 26, 10))
+        }
+    }
+
     @Test fun parsesBinaryAndSingleZipWrapper(){
         val raw=face()
         val result=IwfWatchfaceTransfer.inspect(raw)
