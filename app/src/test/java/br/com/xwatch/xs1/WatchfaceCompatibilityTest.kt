@@ -95,4 +95,12 @@ class WatchfaceCompatibilityTest {
         assertFalse(pending.canTransfer)
     }
 
+    @Test fun respostasVaziasNaoSaoTratadasComoEvidencia() {
+        val evidence = WatchfaceCompatibility.Evidence(null, "", "   ")
+        assertEquals(WatchfaceCompatibility.Status.SEM_EVIDENCIA, evidence.status)
+        assertTrue(evidence.summary().contains("funcionalidades: sem resposta disponível"))
+        assertTrue(evidence.summary().contains("funcionalidades estendidas: sem resposta disponível"))
+        assertFalse(evidence.canTransfer)
+    }
+
 }
