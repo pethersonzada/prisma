@@ -19,7 +19,7 @@ internal class ProductUi(val context:Context) {
     val surface get()=context.getColor(R.color.brand_surface)
     val border get()=context.getColor(R.color.brand_border)
     fun dp(value:Int)=(value*context.resources.displayMetrics.density+.5f).toInt()
-    fun shape(color:Int=surface,radius:Int=20,stroke:Boolean=false)=GradientDrawable().apply {
+    fun shape(color:Int=surface,radius:Int=16,stroke:Boolean=false)=GradientDrawable().apply {
         setColor(color);cornerRadius=dp(radius).toFloat()
         if(stroke)setStroke(dp(1),border)
     }
@@ -33,14 +33,14 @@ internal class ProductUi(val context:Context) {
     fun number(value:String="",size:Float=32f)=label(value,size,ink,true).apply{
         typeface=Typeface.create("sans-serif-condensed",Typeface.BOLD);fontFeatureSettings="tnum"
     }
-    fun add(parent:LinearLayout,child:View,gap:Int=12) {
+    fun add(parent:LinearLayout,child:View,gap:Int=10) {
         parent.addView(child,LinearLayout.LayoutParams(-1,-2).apply{bottomMargin=dp(gap)})
     }
     fun section(parent:LinearLayout,title:String) {
-        add(parent,label(title,20f,ink,true).apply{setPadding(0,dp(8),0,dp(2))},10)
+        add(parent,label(title,18f,ink,true).apply{setPadding(0,dp(6),0,dp(2))},8)
     }
-    fun panel(padding:Int=16)=column().apply{
-        background=shape(stroke=true);setPadding(dp(padding),dp(padding),dp(padding),dp(padding))
+    fun panel(padding:Int=12)=column().apply{
+        background=shape();setPadding(dp(padding),dp(padding),dp(padding),dp(padding))
     }
     fun action(value:String,primary:Boolean=false,icon:String?=null,click:()->Unit)=TextView(context).apply{
         text=value;gravity=Gravity.CENTER;textSize=15f;minHeight=dp(48);setPadding(dp(12),dp(8),dp(12),dp(8))
@@ -57,8 +57,8 @@ internal class ProductUi(val context:Context) {
         setImageDrawable(Glyph(name,color,dp(size)));contentDescription=null
     }
     fun setting(title:String,icon:String,detail:String="",click:()->Unit):LinearLayout {
-        val row=row().apply{minimumHeight=dp(56);setPadding(dp(12),dp(8),dp(12),dp(8));background=touch();isClickable=true;isFocusable=true;setOnClickListener{click()}}
-        row.addView(glyph(icon,active),LinearLayout.LayoutParams(dp(26),dp(26)).apply{marginEnd=dp(14)})
+        val row=row().apply{minimumHeight=dp(48);setPadding(dp(12),dp(8),dp(12),dp(8));background=touch();isClickable=true;isFocusable=true;setOnClickListener{click()}}
+        row.addView(glyph(icon,muted),LinearLayout.LayoutParams(dp(26),dp(26)).apply{marginEnd=dp(10)})
         val words=column()
         add(words,label(title,15f,ink,true),if(detail.isBlank())0 else 4)
         if(detail.isNotBlank())add(words,label(detail,12f,muted),0)
@@ -67,8 +67,8 @@ internal class ProductUi(val context:Context) {
         return row
     }
     fun toggle(title:String,icon:String,detail:String="",change:(Boolean)->Unit):Pair<LinearLayout,Switch> {
-        val row=row().apply{minimumHeight=dp(56);setPadding(dp(12),dp(8),dp(12),dp(8))}
-        row.addView(glyph(icon,active),LinearLayout.LayoutParams(dp(26),dp(26)).apply{marginEnd=dp(14)})
+        val row=row().apply{minimumHeight=dp(48);setPadding(dp(12),dp(8),dp(12),dp(8))}
+        row.addView(glyph(icon,muted),LinearLayout.LayoutParams(dp(26),dp(26)).apply{marginEnd=dp(10)})
         val words=column()
         add(words,label(title,15f,ink,true),if(detail.isBlank())0 else 4)
         if(detail.isNotBlank())add(words,label(detail,12f,muted),0)
@@ -129,14 +129,15 @@ internal class ProductNav(context:Context,select:(Int)->Unit):LinearLayout(conte
     init {
         orientation=HORIZONTAL;setBackgroundColor(ui.surface)
         labels.forEachIndexed{i,title->
-            val item=ui.column().apply{gravity=Gravity.CENTER;setPadding(0,ui.dp(5),0,ui.dp(8));isClickable=true;isFocusable=true;contentDescription=title;background=ui.touch();setOnClickListener{select(i)}}
+            val item=ui.column().apply{gravity=Gravity.CENTER;setPadding(0,ui.dp(4),0,ui.dp(5));isClickable=true;isFocusable=true;contentDescription=title;background=ui.touch();setOnClickListener{select(i)}}
             val indicator=View(context).apply{background=ui.shape(ui.accent,3)}
             item.addView(indicator,LayoutParams(ui.dp(24),ui.dp(3)))
             val icon=ui.glyph(symbols[i],ui.muted)
-            item.addView(icon,LayoutParams(ui.dp(25),ui.dp(25)).apply{topMargin=ui.dp(5);bottomMargin=ui.dp(4)})
+            item.addView(icon,LayoutParams(ui.dp(23),ui.dp(23)).apply{topMargin=ui.dp(5);bottomMargin=ui.dp(4)})
             val caption=ui.label(title,11f,ui.muted,true)
             item.addView(caption)
-            addView(item,LayoutParams(0,ui.dp(68),1f))
+            item.minimumHeight=ui.dp(60)
+            addView(item,LayoutParams(0,-2,1f))
             items.add(item);indicators.add(indicator);icons.add(icon);captions.add(caption)
         }
     }
@@ -145,8 +146,9 @@ internal class ProductNav(context:Context,select:(Int)->Unit):LinearLayout(conte
             val active=i==index
             items[i].isSelected=active
             indicators[i].visibility=if(active)View.VISIBLE else View.INVISIBLE
-            val color=if(active)ui.active else ui.muted
-            icons[i].setImageDrawable(Glyph(symbols[i],color,ui.dp(25)));captions[i].setTextColor(color)
+            val color=if(active)ui.accent else ui.muted
+            icons[i].setImageDrawable(Glyph(symbols[i],color,ui.dp(23)));captions[i].setTextColor(if(active)ui.active else ui.muted)
         }
     }
 }
+

@@ -13,7 +13,7 @@ internal class HomeScreen(context:Context, sync:()->Unit, connect:()->Unit):Line
     private val connection=ui.label("Desconectado",13f,ui.muted)
     private val dot=android.view.View(context)
     private val battery=ui.label("—%",16f,ui.ink,true)
-    private val steps=ui.number("—",64f)
+    private val steps=ui.number("—",54f)
     private val goal=ui.label("Meta local · 8.000 passos",13f,ui.muted)
     private val progress=ProgressBar(context,null,android.R.attr.progressBarStyleHorizontal).apply{max=8000;progressTintList=android.content.res.ColorStateList.valueOf(ui.accent)}
     private val cells=mutableListOf<TextView>()
@@ -33,21 +33,21 @@ internal class HomeScreen(context:Context, sync:()->Unit, connect:()->Unit):Line
         }
         ui.add(words,status,0)
         header.addView(words,LayoutParams(0,-2,1f))
-        val pill=ui.row().apply{background=ui.shape(radius=24,stroke=true);setPadding(ui.dp(12),ui.dp(10),ui.dp(12),ui.dp(10));addView(ui.glyph("battery",ui.active,22));addView(battery,LayoutParams(-2,-2).apply{marginStart=ui.dp(5)})}
+        val pill=ui.row().apply{background=ui.shape(radius=18);setPadding(ui.dp(12),ui.dp(10),ui.dp(12),ui.dp(10));addView(ui.glyph("battery",ui.muted,22));addView(battery,LayoutParams(-2,-2).apply{marginStart=ui.dp(5)})}
         header.addView(pill)
-        ui.add(this,header,22)
-        val hero=ui.panel(20)
-        val heading=ui.row().apply{addView(ui.glyph("steps",ui.active,24));addView(ui.label("Passos do dia",16f,ui.ink,true),LayoutParams(-2,-2).apply{marginStart=ui.dp(8)})}
-        ui.add(hero,heading,16);ui.add(hero,steps,14)
-        hero.addView(progress,LayoutParams(-1,ui.dp(12)).apply{bottomMargin=ui.dp(8)})
-        ui.add(hero,goal,0);ui.add(this,hero,14)
+        ui.add(this,header,14)
+        val hero=ui.panel(16)
+        val heading=ui.row().apply{addView(ui.glyph("steps",ui.muted,22));addView(ui.label("Passos do dia",16f,ui.ink,true),LayoutParams(-2,-2).apply{marginStart=ui.dp(8)})}
+        ui.add(hero,heading,8);ui.add(hero,steps,8)
+        hero.addView(progress,LayoutParams(-1,ui.dp(6)).apply{bottomMargin=ui.dp(8)})
+        ui.add(hero,goal,0);ui.add(this,hero,10)
         val labels=listOf("Última FC" to "health","Distância" to "distance","Bateria · mV" to "battery","Último sync" to "clock")
         for(index in 0..1){
             val row=ui.row()
             for(j in 0..1){
                 val (title,icon)=labels[index*2+j]
-                val card=ui.panel(13);ui.add(card,ui.glyph(icon,ui.active,23),9);ui.add(card,ui.label(title,13f,ui.muted),8)
-                val metric=ui.number("—",25f).apply{maxLines=1}
+                val card=ui.panel(13);ui.add(card,ui.glyph(icon,ui.muted,20),5);ui.add(card,ui.label(title,12f,ui.muted),4)
+                val metric=ui.number("—",23f).apply{maxLines=1}
                 cells.add(metric);ui.add(card,metric,0);ui.weighted(row,card,if(j==0)10 else 0)
             }
             ui.add(this,row,10)
@@ -86,3 +86,4 @@ internal class HomeScreen(context:Context, sync:()->Unit, connect:()->Unit):Line
         }
     }
 }
+

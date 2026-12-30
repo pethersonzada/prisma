@@ -15,7 +15,7 @@ internal class HealthScreen(context:Context,changePeriod:(Int)->Unit,sync:()->Un
     private val progress=ui.label("",13f,ui.muted)
     init{
         orientation=VERTICAL
-        ui.add(this,ui.label("Saúde",29f,ui.ink,true),16)
+        ui.add(this,ui.label("Saúde",26f,ui.ink,true),16)
         val segment=ui.row().apply{background=ui.shape(radius=16)}
         listOf("Hoje","7D","30D").forEachIndexed{i,title->
             val item=ui.action(title){changePeriod(listOf(1,7,30)[i]);selectPeriod(listOf(1,7,30)[i])}
@@ -27,10 +27,10 @@ internal class HealthScreen(context:Context,changePeriod:(Int)->Unit,sync:()->Un
             val card=ui.panel()
             ui.add(card,ui.label(title,17f,ui.ink,true),8)
             val value=ui.number("—",27f);values.add(value);ui.add(card,value,6)
-            val note=ui.label("Sem registros",12f,ui.muted);notes.add(note);ui.add(card,note,8)
+            val note=ui.label("Sem registros",12f,ui.muted);notes.add(note);ui.add(card,note,5)
             val chart=HealthChart(context).apply{label="";compact=true}
-            charts.add(chart);card.addView(chart,LayoutParams(-1,ui.dp(if(i==0)124 else 110)))
-            ui.add(this,card,12)
+            charts.add(chart);card.addView(chart,LayoutParams(-1,ui.dp(if(i==0)100 else 88)))
+            ui.add(this,card,10)
         }
         ui.add(this,ui.action("Exportar histórico",false,click=export),8)
         selectPeriod(7)
@@ -46,7 +46,9 @@ internal class HealthScreen(context:Context,changePeriod:(Int)->Unit,sync:()->Un
         ui.enabled(syncButton,s.ready&&s.bulk)
         progress.text=if(s.syncing) s.syncProgress else when {
             s.sync.startsWith("Histórico atualizado") -> s.sync
+            s.sync.startsWith("Histórico parcial") -> s.sync
             s.sync.startsWith("Sincronização interrompida")||s.sync.startsWith("Resposta v3 incompatível")||s.sync.startsWith("Tempo limite") -> "Histórico não concluído"
+            s.syncProgress.startsWith("Histórico parcial")||s.syncProgress.startsWith("Atualização parcial") -> s.syncProgress
             else -> ""
         }
         progress.visibility=if(progress.text.isEmpty())android.view.View.GONE else android.view.View.VISIBLE
@@ -75,3 +77,4 @@ internal class HealthScreen(context:Context,changePeriod:(Int)->Unit,sync:()->Un
         }
     }
 }
+

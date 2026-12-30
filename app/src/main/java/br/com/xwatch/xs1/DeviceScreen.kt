@@ -10,7 +10,7 @@ internal class DeviceScreen(context:Context,private val action:(Action)->Unit,
     enum class Action { TIME,HR_INTERVAL,FIND,STOP_FIND,NEW_ALARM,ALARMS,REMEMBER,BIND,CONFIRM,UNBIND,DISCONNECT,RESTART,UPDATE,ADVANCED }
     enum class Toggle { WAKE,HR,BACKGROUND,RECONNECT,AUTO_SYNC }
     private val ui=ProductUi(context)
-    private val title=ui.label("Dispositivo",29f,ui.ink,true)
+    private val title=ui.label("Dispositivo",26f,ui.ink,true)
     private val deviceName=ui.label("XWatch XS-1",22f,ui.ink,true)
     private val deviceStatus=ui.label("Desconectado",13f,ui.muted)
     private val rows=mutableMapOf<Action,View>()
@@ -23,7 +23,7 @@ internal class DeviceScreen(context:Context,private val action:(Action)->Unit,
         ui.add(this,title,16)
         val hero=ui.panel()
         val top=ui.row().apply{
-            addView(ui.glyph("device",ui.active,42),LayoutParams(ui.dp(54),ui.dp(54)).apply{marginEnd=ui.dp(14)})
+            addView(ui.glyph("device",ui.muted,34),LayoutParams(ui.dp(42),ui.dp(42)).apply{marginEnd=ui.dp(14)})
             val c=ui.column();ui.add(c,deviceName,6);ui.add(c,deviceStatus,0);addView(c,LayoutParams(0,-2,1f))
         }
         ui.add(hero,top,0);ui.add(this,hero,14)
@@ -77,6 +77,9 @@ internal class DeviceScreen(context:Context,private val action:(Action)->Unit,
             Action.BIND to (s.ready&&s.bind&&!s.remembered),Action.CONFIRM to (s.ready&&s.confirm),
             Action.UNBIND to (s.ready&&s.unbind),Action.DISCONNECT to (s.connected&&!s.syncing),Action.RESTART to commands)
         states.forEach{(key,on)->rows[key]?.let{ui.enabled(it,on)}}
+        for(key in listOf(Action.REMEMBER,Action.BIND,Action.CONFIRM)){
+            rows[key]?.visibility=if(states[key]==true)View.VISIBLE else View.GONE
+        }
         // These switches display locally requested settings, not a claim about device state.
         toggles[Toggle.WAKE]?.apply{isChecked=settings[IdoSettingsProtocol.Kind.WAKE]?.enabled==true;ui.enabled(this,s.ready&&s.wake)}
         toggles[Toggle.HR]?.apply{isChecked=settings[IdoSettingsProtocol.Kind.HEART_RATE]?.enabled==true;ui.enabled(this,s.ready&&s.hr)}
@@ -93,7 +96,7 @@ internal class DeviceScreen(context:Context,private val action:(Action)->Unit,
         }
         if(lastAlarms!=alarms){
             lastAlarms=alarms;alarmList.removeAllViews()
-            val panel=ui.panel(8)
+            val panel=ui.panel(4)
             if(alarms.isEmpty())ui.add(panel,ui.label("Nenhum alarme salvo",14f,ui.muted).apply{setPadding(ui.dp(10),ui.dp(12),0,ui.dp(12))},0)
             alarms.forEach{alarm->
                 val row=ui.row()
@@ -113,3 +116,4 @@ internal class DeviceScreen(context:Context,private val action:(Action)->Unit,
         }
     }
 }
+

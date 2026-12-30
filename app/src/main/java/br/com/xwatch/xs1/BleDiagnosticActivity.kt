@@ -76,7 +76,7 @@ class BleDiagnosticActivity : Activity() {
         setColor(color); cornerRadius=dp(radius).toFloat(); setStroke(dp(1),getColor(R.color.brand_border))
     }
     private fun column() = LinearLayout(this).apply { orientation=LinearLayout.VERTICAL }
-    private fun page() = column().apply { setPadding(dp(18),dp(18),dp(18),dp(24)) }
+    private fun page() = column().apply { setPadding(dp(14),dp(12),dp(14),dp(16)) }
     private fun add(parent:LinearLayout,view:View,margin:Int=10) {
         parent.addView(view,LinearLayout.LayoutParams(-1,-2).apply{bottomMargin=dp(margin)})
     }
@@ -192,6 +192,7 @@ class BleDiagnosticActivity : Activity() {
     }
     private fun faceAction(action:FaceScreen.Action){
         when(action){
+            FaceScreen.Action.IMPORT_IWF->startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).apply{type="*/*";addCategory(Intent.CATEGORY_OPENABLE)},124)
             FaceScreen.Action.IMAGE->startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).apply{type="image/*";addCategory(Intent.CATEGORY_OPENABLE)},123)
             FaceScreen.Action.SAVE->saveFaceDialog(false)
             FaceScreen.Action.DUPLICATE->saveFaceDialog(true)
@@ -626,6 +627,23 @@ class BleDiagnosticActivity : Activity() {
     @Deprecated("Compatibilidade com o seletor de documentos")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
+        if(requestCode==124 && resultCode==RESULT_OK){
+            val uri=data?.data ?: return
+            scope.launch {
+                val inspected=withContext(Dispatchers.IO){runCatching{
+                    val bytes=contentResolver.openInputStream(uri)?.use{IwfWatchfaceTransfer.bounded(it)} ?: error("Arquivo indisponível")
+                    IwfWatchfaceTransfer.inspect(bytes)
+                }}
+                inspected.onSuccess{info->
+                    faceScreen.showImported(info)
+                    session.log("IWF analisado localmente: ${info.entries} recursos, ${info.size} bytes; nenhum envio BLE.")
+                    AlertDialog.Builder(this@BleDiagnosticActivity).setTitle("Mostrador analisado")
+                        .setMessage("Use CloudDialMake, nunca IWFmake. O modelo e a compatibilidade do XS-1 ainda precisam de confirmação. Se um mostrador causar falha, a referência sugere carregador + VeryFit > Photo Watch Face > Overwrite; recuperação não garantida.")
+                        .setPositiveButton("Entendi",null).show()
+                }.onFailure{faceScreen.message.text="Arquivo não suportado: ${it.message?.take(90) ?: "estrutura inválida"}"}
+            }
+            return
+        }
         if (requestCode == 123 && resultCode == RESULT_OK) {
             try {
                 val uri = data?.data ?: error("Imagem não selecionada")
@@ -703,4 +721,5 @@ class BleDiagnosticActivity : Activity() {
     }
 
 }
+
 
