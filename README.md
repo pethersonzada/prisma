@@ -44,7 +44,7 @@ Quando configurado em Settings > Secrets and variables > Actions > Repository se
 
 **Pré-requisitos:** código aprovado; `version_name` inédita; `version_code` inteiro estritamente maior que todos os APKs anteriores; segredos `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD`, `XWATCH_RELEASE_TOKEN` pertencente a `pethersonzada` e preferencialmente `XWATCH_SIGNING_CERT_SHA256` extraído de APK confiável. Preservar a chave de assinatura original.
 
-**Passos:** em Actions, selecionar **Run workflow** na `main`, informar `confirmation=PUBLICAR`, versão sem prefixo `v`, código e canal. O workflow verifica origem, tags existentes, executa testes e lint, compila APK assinado, valida pacote `br.com.xwatch.xs1`, certificado e histórico de `versionCode`, gera `SHA256SUMS.txt` e publica em [Releases](https://github.com/pethersonzada/prisma/releases). Depois, conferir tipo de release, arquivos e checksum, instalar em aparelho de teste e validar BLE somente com operações autorizadas.
+**Passos:** em Actions, selecionar **Run workflow** na `main`, informar `confirmation=PUBLICAR`, versão sem prefixo `v`, código, canal e `approved_sha` (SHA completo do commit aprovado). O workflow verifica origem, tags existentes, executa testes e lint, compila APK assinado, valida pacote `br.com.xwatch.xs1`, certificado e histórico de `versionCode`, gera `SHA256SUMS.txt` e publica em [Releases](https://github.com/pethersonzada/prisma/releases). Depois, conferir tipo de release, arquivos e checksum, instalar em aparelho de teste e validar BLE somente com operações autorizadas.
 
 **Falhas:** verificar logs e se tag/release já existem antes de reexecutar; nunca sobrescrever tags, trocar certificado, reduzir `versionCode` ou forçar atualização de firmware. Uma publicação anterior não é desfeita automaticamente. Alterações no pipeline passam por PR; commits devem ter autor e committer `pethersonzada`, sem bots.
 
@@ -56,3 +56,10 @@ de bateria detalhada e atividade são experimentais até homologação no relóg
 
 [Validação física de bind, saída do QR e sincronização de horário](docs/validacao-entrada-xs1.md).
 As ações são manuais e experimentais; o contrato v3 está documentado, sem envio de histórico.
+
+
+### Recuperação de credenciais
+
+A chave Android é permanente e independente das demais aplicações. O cofre privado do proprietário deve conter o keystore original, alias, senhas, SHA-256 do certificado e referência ao token de release. O GitHub armazena os quatro secrets de assinatura, mas não oferece leitura de seus valores por API. Não gerar nova chave nem apagar secrets enquanto a recuperação não estiver validada. Tokens revogáveis são reemitidos pelo proprietário com o menor escopo e guardados antes do cadastro. Nunca colocar valores no Git. Testar restauração do keystore com `keytool -list -v` e comparar o certificado de um APK oficial com `apksigner verify --print-certs`.
+
+Para iniciar uma publicação autorizada: `gh workflow run release.yml --ref main -f confirmation=PUBLICAR -f channel=experimental -f version_name=<versao> -f version_code=<codigo> -f approved_sha=<sha-completo>`. Substitua todos os campos e confirme o CI do mesmo SHA; a chamada publica de verdade. O APK continua distribuído por GitHub Releases público.

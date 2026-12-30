@@ -21,6 +21,10 @@ on:
         description: 'VersionCode crescente'
         required: true
         type: string
+      approved_sha:
+        description: 'SHA completo do commit aprovado da main'
+        required: true
+        type: string
 
 permissions:
   contents: read
@@ -36,11 +40,15 @@ jobs:
       - name: Validar versão e canal
         env:
           CONFIRMATION: ${{ inputs.confirmation }}
+          APPROVED_SHA: ${{ inputs.approved_sha }}
+          TRIGGERING_ACTOR: ${{ github.triggering_actor }}
           VERSION: ${{ inputs.version_name }}
           CODE: ${{ inputs.version_code }}
           CHANNEL: ${{ inputs.channel }}
         run: |
           set -euo pipefail
+          [[ "$APPROVED_SHA" =~ ^[[:xdigit:]]{40}$ && "$APPROVED_SHA" == "$GITHUB_SHA" ]] || { echo "::error::SHA aprovado diverge do commit selecionado."; exit 1; }
+          [[ "$GITHUB_ACTOR" == pethersonzada && "$TRIGGERING_ACTOR" == pethersonzada ]] || exit 1
           [[ "$CONFIRMATION" == "PUBLICAR" ]] || { echo "::error::Confirmação inválida."; exit 1; }
           [[ "$GITHUB_REF" == "refs/heads/main" ]] || { echo "::error::Selecione a branch main."; exit 1; }
           if [[ "$CHANNEL" == "stable" ]]; then
@@ -55,6 +63,8 @@ jobs:
           echo "VERSION_CODE=$CODE" >> "$GITHUB_ENV"
       - name: Obter código
         uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - name: Verificar se a tag já existe
         run: |
           set -euo pipefail
