@@ -22,6 +22,7 @@ class WatchfaceCompatibilityTest {
         val evidence = WatchfaceCompatibility.Evidence(null, "02 02 01", null)
         assertEquals(WatchfaceCompatibility.Status.CAPACIDADES_SEM_IDENTIFICACAO, evidence.status)
         assertFalse(evidence.canTransfer)
+        assertTrue(evidence.summary().contains("CAPACIDADES_SEM_IDENTIFICACAO"))
         val extendedOnly = WatchfaceCompatibility.Evidence(null, null, "02 07 01")
         assertEquals(WatchfaceCompatibility.Status.CAPACIDADES_SEM_IDENTIFICACAO, extendedOnly.status)
         assertFalse(extendedOnly.canTransfer)

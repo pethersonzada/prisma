@@ -25,6 +25,7 @@ internal object WatchfaceCompatibility {
         val canTransfer: Boolean get() = false
 
         fun summary(): String = buildString {
+            append("Estado: ").append(status.name).append("; ")
             append(device?.let { "Dispositivo 0x%04X".format(it.deviceId) } ?: "Dispositivo não identificado")
             append("; funcionalidades: ")
             append(featuresHex?.take(160) ?: "não consultadas")
