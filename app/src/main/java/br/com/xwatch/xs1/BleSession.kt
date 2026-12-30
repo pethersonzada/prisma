@@ -192,18 +192,18 @@ class BleSession(context: Context) {
         append("Interpretação: estado da conexão e reconhecimento IDO são indicadores distintos.\n")
         append("Escopo: as consultas abaixo pertencem apenas à conexão atual; falhas preservadas aparecem separadamente.\n")
         append("Dispositivo: ").append(idoInfo?.let { "ID experimental 0x%04X; firmware %d".format(it.deviceId, it.firmwareCode) } ?: "sem identificação recebida").append("\n")
-        append("Consulta 02 02: ").append(WatchfaceQueryStatus.label(
+        append("Consulta 02 02: ").append(WatchfaceQueryStatus.Snapshot.observed(
             faceFeaturesHex != null,
             IdoQueries.Query.FEATURES in timedOutQueries,
             IdoQueries.Query.FEATURES in faceQueriesRequested,
             idoActive && idoSelectedQuery == IdoQueries.Query.FEATURES
-        )).append("\n")
-        append("Consulta 02 07: ").append(WatchfaceQueryStatus.label(
+        ).label()).append("\n")
+        append("Consulta 02 07: ").append(WatchfaceQueryStatus.Snapshot.observed(
             faceExtendedHex != null,
             IdoQueries.Query.EXTENDED_FEATURES in timedOutQueries,
             IdoQueries.Query.EXTENDED_FEATURES in faceQueriesRequested,
             idoActive && idoSelectedQuery == IdoQueries.Query.EXTENDED_FEATURES
-        )).append("\n")
+        ).label()).append("\n")
         append(WatchfaceCompatibility.Evidence(idoInfo, faceFeaturesHex, faceExtendedHex).summary())
         append("\nHEX 02 02 completo: ").append(faceFeaturesHex ?: "indisponível")
         append("\nHEX 02 07 completo: ").append(faceExtendedHex ?: "indisponível")

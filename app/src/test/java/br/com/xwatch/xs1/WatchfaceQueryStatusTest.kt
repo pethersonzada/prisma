@@ -49,4 +49,15 @@ class WatchfaceQueryStatusTest {
         assertEquals("não iniciada", success.reconnect().label())
     }
 
+    @Test fun estadoObservadoPeloBleUsaMesmaClassificacaoDoCiclo() {
+        val active = WatchfaceQueryStatus.Snapshot.observed(false, false, true, true)
+        assertEquals("em andamento", active.label())
+        val received = WatchfaceQueryStatus.Snapshot.observed(true, false, true, false)
+        assertEquals("resposta recebida", received.label())
+        val reset = WatchfaceQueryStatus.Snapshot.observed(false, false, false, false)
+        assertEquals("não iniciada", reset.label())
+        val timeout = WatchfaceQueryStatus.Snapshot.observed(false, true, true, false)
+        assertEquals("timeout", timeout.label())
+    }
+
 }

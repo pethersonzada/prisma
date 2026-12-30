@@ -19,6 +19,11 @@ internal object WatchfaceQueryStatus {
         fun timeout(): Snapshot = copy(timedOut = true, active = false, historicalTimeout = true)
         fun reconnect(): Snapshot = Snapshot(historicalTimeout = historicalTimeout)
         fun label(): String = WatchfaceQueryStatus.label(responseReceived, timedOut, started, active)
+
+        companion object {
+            fun observed(responseReceived: Boolean, timedOut: Boolean, started: Boolean, active: Boolean): Snapshot =
+                Snapshot(responseReceived, timedOut, started, active)
+        }
     }
 
     fun label(responseReceived: Boolean, timedOut: Boolean, started: Boolean, active: Boolean = false): String = when {
