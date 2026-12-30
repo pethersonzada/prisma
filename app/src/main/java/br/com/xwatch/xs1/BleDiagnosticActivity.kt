@@ -516,6 +516,7 @@ class BleDiagnosticActivity : Activity() {
             startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).apply {
                 type = "application/octet-stream"
                 putExtra(Intent.EXTRA_STREAM, uri)
+                clipData = android.content.ClipData.newUri(contentResolver, "Diagnóstico XS-1", uri)
                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
             }, "Compartilhar IWF local"))
             faceScreen.message.text = "Contêiner IWF local exportado. Não homologado para instalação no XS-1."
