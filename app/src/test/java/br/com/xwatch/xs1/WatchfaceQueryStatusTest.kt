@@ -60,4 +60,12 @@ class WatchfaceQueryStatusTest {
         assertEquals("timeout", timeout.label())
     }
 
+    @Test fun novaTentativaNaoDeveHerdarRespostaDaConsultaAnterior() {
+        val oldResponse = WatchfaceQueryStatus.Snapshot.observed(true, false, true, false)
+        assertEquals("resposta recebida", oldResponse.label())
+        val retry = WatchfaceQueryStatus.Snapshot().start()
+        assertEquals("em andamento", retry.label())
+        assertEquals("solicitada sem resposta", retry.copy(active = false).label())
+    }
+
 }

@@ -1468,6 +1468,9 @@ class BleSession(context: Context) {
             startIdo(it)
             if (idoActive) {
                 if (query == IdoQueries.Query.FEATURES || query == IdoQueries.Query.EXTENDED_FEATURES) {
+                    // Uma nova tentativa não pode parecer concluída por uma resposta antiga.
+                    if (query == IdoQueries.Query.FEATURES) faceFeaturesHex = null
+                    else faceExtendedHex = null
                     faceQueriesRequested.add(query)
                 }
             } else {
