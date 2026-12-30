@@ -661,6 +661,12 @@ class BleDiagnosticActivity : Activity() {
     private fun shareSession(type: String, text: String) {
         try {
             val suffix = when(type) {"application/json"->"json";"text/csv"->"csv";else->"txt"}
+            // Mantém arquivos recentes disponíveis para aplicativos que recebem o compartilhamento.
+            val limite = System.currentTimeMillis() - 7L * 24 * 60 * 60 * 1000
+            cacheDir.listFiles()?.filter {
+                it.isFile && it.name.startsWith("diagnostico-xs1-") &&
+                    it.lastModified() < limite
+            }?.forEach { it.delete() }
             val file = File.createTempFile("diagnostico-xs1-", ".$suffix", cacheDir)
             file.writeText(text, Charsets.UTF_8)
             val uri = FileProvider.getUriForFile(this, "${BuildConfig.APPLICATION_ID}.provider", file)
