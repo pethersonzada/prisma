@@ -124,6 +124,17 @@ internal object IwfWatchfaceTransfer {
         require(previewPng.copyOfRange(0, 8).contentEquals(
             byteArrayOf(-119, 80, 78, 71, 13, 10, 26, 10)
         )) { "Imagem deve ser PNG" }
+        require(previewPng.size >= 33) { "PNG truncado" }
+        fun pngU32(at: Int): Long = (0..3).fold(0L) { value, i ->
+            (value shl 8) or (previewPng[at + i].toLong() and 255)
+        }
+        require(pngU32(8) == 13L &&
+            previewPng.copyOfRange(12, 16).contentEquals("IHDR".toByteArray(Charsets.US_ASCII))) {
+            "Cabeçalho IHDR ausente"
+        }
+        val width = pngU32(16)
+        val height = pngU32(20)
+        require(width in 1..4096 && height in 1..4096) { "Dimensões PNG inválidas" }
         val metadata = JSONObject()
             .put("version", 1)
             .put("name", name)
