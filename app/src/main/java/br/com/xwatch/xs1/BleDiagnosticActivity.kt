@@ -660,7 +660,7 @@ class BleDiagnosticActivity : Activity() {
     private fun shareSession(type: String, text: String) {
         try {
             val suffix = when(type) {"application/json"->"json";"text/csv"->"csv";else->"txt"}
-            val file = File(cacheDir, "diagnostico-xs1.$suffix")
+            val file = File.createTempFile("diagnostico-xs1-", ".$suffix", cacheDir)
             file.writeText(text, Charsets.UTF_8)
             val uri = FileProvider.getUriForFile(this, "${BuildConfig.APPLICATION_ID}.provider", file)
             startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).apply {
