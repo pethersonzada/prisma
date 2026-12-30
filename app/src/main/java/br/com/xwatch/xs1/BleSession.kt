@@ -279,7 +279,8 @@ class BleSession(context: Context) {
     }
 
     private fun abortTimedOutSession() {
-        val connection = gatt ?: return
+        // A evidência da consulta deve sobreviver mesmo quando o GATT já foi liberado.
+        val connection = gatt
         if (idoActive && entryCommand == null && settingRequest == null &&
             idoSelectedQuery in faceQueriesRequested &&
             (idoSelectedQuery == IdoQueries.Query.FEATURES ||
@@ -301,8 +302,10 @@ class BleSession(context: Context) {
         resetSession()
         gatt = null
         transition(BleConnectionState.Event.CLOSED)
-        try { connection.disconnect() } catch (_: SecurityException) { }
-        finally { closeGatt(connection) }
+        if (connection != null) {
+            try { connection.disconnect() } catch (_: SecurityException) { }
+            finally { closeGatt(connection) }
+        }
         updateReconnectButton()
     }
 
