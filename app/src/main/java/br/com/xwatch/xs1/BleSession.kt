@@ -1405,10 +1405,14 @@ class BleSession(context: Context) {
     }
     fun query(expected: Long, query: IdoQueries.Query) = withReady(expected) {
         if(query in timedOutQueries)log("Consulta sem resposta anterior; reconecte para evitar resposta tardia.")
-        else {
-            if (query == IdoQueries.Query.FEATURES || query == IdoQueries.Query.EXTENDED_FEATURES) faceQueriesRequested.add(query)
+        else if (idoActive) {
+            log("Consulta não iniciada: canal IDO ocupado.")
+        } else {
             idoSelectedQuery = query
             startIdo(it)
+            if (idoActive && (query == IdoQueries.Query.FEATURES || query == IdoQueries.Query.EXTENDED_FEATURES)) {
+                faceQueriesRequested.add(query)
+            }
         }
     }
     fun entry(expected: Long, command: IdoEntryProtocol.Command) = withReady(expected) { startEntry(it,command, command in setOf(IdoEntryProtocol.Command.SET_TIME,IdoEntryProtocol.Command.UNBIND) && currentAddress!=null && currentAddress==confirmedAddress) }
