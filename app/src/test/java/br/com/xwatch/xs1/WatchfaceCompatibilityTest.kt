@@ -103,4 +103,18 @@ class WatchfaceCompatibilityTest {
         assertFalse(evidence.canTransfer)
     }
 
+    @Test fun resumoLimitaBytesExibidosSemAlterarEvidencia() {
+        val features = "AA".repeat(200)
+        val extended = "BB".repeat(200)
+        val evidence = WatchfaceCompatibility.Evidence(null, features, extended)
+        assertEquals(WatchfaceCompatibility.Status.CAPACIDADES_SEM_IDENTIFICACAO, evidence.status)
+        assertTrue(evidence.summary().contains("funcionalidades: " + "AA".repeat(80)))
+        assertTrue(evidence.summary().contains("funcionalidades estendidas: " + "BB".repeat(80)))
+        assertFalse(evidence.summary().contains("AA".repeat(81)))
+        assertFalse(evidence.summary().contains("BB".repeat(81)))
+        assertEquals(features, evidence.featuresHex)
+        assertEquals(extended, evidence.extendedFeaturesHex)
+        assertFalse(evidence.canTransfer)
+    }
+
 }
