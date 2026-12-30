@@ -190,6 +190,36 @@ class BleDiagnosticActivity : Activity() {
             shareSession("text/csv",fields.joinToString(",")+"\n"+records.joinToString("\n"){r->fields.joinToString(","){k->if(r.isNull(k))"" else r.optString(k,"")}})
         }
     }
+    private var previousFacePayloads: Map<IdoQueries.Query, ByteArray>? = null
+
+    private fun compareFacePayloads() {
+        val current = session.watchfacePayloads()
+        if (current.isEmpty()) {
+            faceScreen.message.text = "Consulte 02 02 ou 02 07 antes de comparar. Nenhuma resposta disponível."
+            return
+        }
+        val previous = previousFacePayloads
+        previousFacePayloads = current.mapValues { (_, value) -> value.copyOf() }
+        if (previous == null) {
+            faceScreen.message.text = "Primeira amostra guardada apenas em memória. Reconecte e repita as consultas antes de comparar."
+            return
+        }
+        val report = buildString {
+            append("Comparação local de amostras IDO; a origem em sessões distintas depende do procedimento do testador.\\n")
+            for (query in listOf(IdoQueries.Query.FEATURES, IdoQueries.Query.EXTENDED_FEATURES)) {
+                append(if (query == IdoQueries.Query.FEATURES) "02 02: " else "02 07: ")
+                val before = previous[query]
+                val after = current[query]
+                append(if (before == null || after == null) "amostra ausente em uma das coletas"
+                    else IdoEvidenceComparison.compare(query, before, after)?.summary() ?: "amostras incompatíveis")
+                append('\\n')
+            }
+            append("Sem interpretação de bits ou autorização de transferência IWF.")
+        }
+        faceScreen.message.text = "Comparação concluída. Confira o relatório compartilhado."
+        shareSession("text/plain", report)
+    }
+
     private fun faceAction(action:FaceScreen.Action){
         when(action){
             FaceScreen.Action.CHECK_COMPATIBILITY->{
@@ -207,6 +237,7 @@ class BleDiagnosticActivity : Activity() {
                 }
             }
             FaceScreen.Action.EXPORT_DIAGNOSTIC->shareSession("text/plain",session.watchfaceDiagnostic())
+            FaceScreen.Action.COMPARE_DIAGNOSTIC->compareFacePayloads()
             FaceScreen.Action.IMPORT_IWF->startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).apply{type="*/*";addCategory(Intent.CATEGORY_OPENABLE)},124)
             FaceScreen.Action.IMAGE->startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).apply{type="image/*";addCategory(Intent.CATEGORY_OPENABLE)},123)
             FaceScreen.Action.SAVE->saveFaceDialog(false)

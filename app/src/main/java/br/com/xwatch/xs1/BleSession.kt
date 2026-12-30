@@ -184,6 +184,14 @@ class BleSession(context: Context) {
     private fun healthSummary(): String = idoLive?.let {
             "${it.steps} passos\n${it.meters} m percorridos\nÚltima FC: ${it.lastHeartRate?.let { hr -> "$hr bpm" } ?: "indisponível"}"
         } ?: "Passos: —\nDistância: —\nÚltima FC: —"
+    /** Respostas informativas da conexão atual; nenhuma escrita BLE. */
+    fun watchfacePayloads(): Map<IdoQueries.Query, ByteArray> = buildMap {
+        fun decode(hex: String): ByteArray =
+            hex.split(" ").map { it.toInt(16).toByte() }.toByteArray()
+        faceFeaturesHex?.let { put(IdoQueries.Query.FEATURES, decode(it)) }
+        faceExtendedHex?.let { put(IdoQueries.Query.EXTENDED_FEATURES, decode(it)) }
+    }
+
     fun watchfaceDiagnostic(): String = buildString {
         append("Prisma XS-1 | Diagnóstico de mostradores | sessão atual\n")
         append("Coletado em: ").append(java.time.Instant.ofEpochMilli(System.currentTimeMillis()).toString()).append("\n")
