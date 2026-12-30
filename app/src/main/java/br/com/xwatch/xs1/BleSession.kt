@@ -170,6 +170,7 @@ class BleSession(context: Context) {
     private var idoLive: IdoQueries.LiveData? = null
     private var faceFeaturesHex: String? = null
     private var faceExtendedHex: String? = null
+    private val faceQueriesRequested = mutableSetOf<IdoQueries.Query>()
     private var idoChannels = false
     private var idoBulkChannel = false
 
@@ -199,8 +200,16 @@ class BleSession(context: Context) {
             append("\nHorário: " + if (entrySession.timeAck) "ACK observado; confira o relógio" else "não confirmado")
             val faceEvidence = WatchfaceCompatibility.Evidence(idoInfo, faceFeaturesHex, faceExtendedHex)
             append("\nMostradores IWF: " + faceEvidence.status.name)
-            append("\nCapacidades BLE: " + if (faceFeaturesHex != null) "resposta recebida" else "sem resposta registrada nesta sessão")
-            append("\nCapacidades estendidas: " + if (faceExtendedHex != null) "resposta recebida" else "sem resposta registrada nesta sessão")
+            append("\nCapacidades BLE: " + when {
+                faceFeaturesHex != null -> "resposta recebida"
+                IdoQueries.Query.FEATURES in faceQueriesRequested -> "solicitada, sem resposta registrada"
+                else -> "não solicitada nesta sessão"
+            })
+            append("\nCapacidades estendidas: " + when {
+                faceExtendedHex != null -> "resposta recebida"
+                IdoQueries.Query.EXTENDED_FEATURES in faceQueriesRequested -> "solicitada, sem resposta registrada"
+                else -> "não solicitada nesta sessão"
+            })
             faceFeaturesHex?.let { append("\nHEX capacidades (02 02): " + it.take(160) + if (it.length > 160) " [truncado]" else "") }
             faceExtendedHex?.let { append("\nHEX estendidas (02 07): " + it.take(160) + if (it.length > 160) " [truncado]" else "") }
             append("\nTransferência IWF: bloqueada, protocolo não homologado")
@@ -848,6 +857,7 @@ class BleSession(context: Context) {
         idoInfo = null
         faceFeaturesHex = null
         faceExtendedHex = null
+        faceQueriesRequested.clear()
         idoBattery = null
         idoLive = null
         updateWatchSummary()
@@ -1395,7 +1405,11 @@ class BleSession(context: Context) {
     }
     fun query(expected: Long, query: IdoQueries.Query) = withReady(expected) {
         if(query in timedOutQueries)log("Consulta sem resposta anterior; reconecte para evitar resposta tardia.")
-        else {idoSelectedQuery = query; startIdo(it)}
+        else {
+            if (query == IdoQueries.Query.FEATURES || query == IdoQueries.Query.EXTENDED_FEATURES) faceQueriesRequested.add(query)
+            idoSelectedQuery = query
+            startIdo(it)
+        }
     }
     fun entry(expected: Long, command: IdoEntryProtocol.Command) = withReady(expected) { startEntry(it,command, command in setOf(IdoEntryProtocol.Command.SET_TIME,IdoEntryProtocol.Command.UNBIND) && currentAddress!=null && currentAddress==confirmedAddress) }
     fun setting(expected: Long, request: IdoSettingsProtocol.Request) = withReady(expected) { startSetting(it,request) }
