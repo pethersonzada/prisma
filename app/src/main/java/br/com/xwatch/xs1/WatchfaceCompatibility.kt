@@ -28,9 +28,9 @@ internal object WatchfaceCompatibility {
             append("Estado: ").append(status.name).append("; ")
             append(device?.let { "Dispositivo 0x%04X".format(it.deviceId) } ?: "Dispositivo não identificado")
             append("; funcionalidades: ")
-            append(featuresHex?.take(160) ?: "não consultadas")
+            append(featuresHex?.take(160) ?: "sem resposta disponível")
             append("; funcionalidades estendidas: ")
-            append(extendedFeaturesHex?.take(160) ?: "não consultadas")
+            append(extendedFeaturesHex?.take(160) ?: "sem resposta disponível")
             append("; transferência IWF bloqueada até homologação física e recuperação comprovada.")
         }
     }
