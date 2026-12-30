@@ -839,6 +839,8 @@ class BleSession(context: Context) {
         idoBulkChannel = false
         standardBattery = null
         idoInfo = null
+        faceFeaturesHex = null
+        faceExtendedHex = null
         idoBattery = null
         idoLive = null
         updateWatchSummary()
