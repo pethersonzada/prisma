@@ -5,7 +5,7 @@ package br.com.xwatch.xs1
  * Os bytes de funcionalidades IDO não têm mapeamento IWF validado no XS-1.
  */
 internal object WatchfaceCompatibility {
-    enum class Status { SEM_EVIDENCIA, IDENTIFICADO_SEM_PROTOCOLO, AGUARDANDO_HOMOLOGACAO }
+    enum class Status { SEM_EVIDENCIA, CAPACIDADES_SEM_IDENTIFICACAO, IDENTIFICADO_SEM_PROTOCOLO, AGUARDANDO_HOMOLOGACAO }
 
     data class Evidence(
         val device: IdoDeviceInfo.Info?,
@@ -17,6 +17,7 @@ internal object WatchfaceCompatibility {
         val status: Status get() = when {
             transferHandshakeVerified && targetProfileVerified -> Status.AGUARDANDO_HOMOLOGACAO
             device != null -> Status.IDENTIFICADO_SEM_PROTOCOLO
+            !featuresHex.isNullOrBlank() || !extendedFeaturesHex.isNullOrBlank() -> Status.CAPACIDADES_SEM_IDENTIFICACAO
             else -> Status.SEM_EVIDENCIA
         }
 

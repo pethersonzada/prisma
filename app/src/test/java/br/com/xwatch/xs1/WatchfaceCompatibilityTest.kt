@@ -18,6 +18,15 @@ class WatchfaceCompatibilityTest {
         assertFalse(evidence.canTransfer)
     }
 
+    @Test fun respostasDeCapacidadesSemIdentificacaoSaoEvidenciaParcial() {
+        val evidence = WatchfaceCompatibility.Evidence(null, "02 02 01", null)
+        assertEquals(WatchfaceCompatibility.Status.CAPACIDADES_SEM_IDENTIFICACAO, evidence.status)
+        assertFalse(evidence.canTransfer)
+        val extendedOnly = WatchfaceCompatibility.Evidence(null, null, "02 07 01")
+        assertEquals(WatchfaceCompatibility.Status.CAPACIDADES_SEM_IDENTIFICACAO, extendedOnly.status)
+        assertFalse(extendedOnly.canTransfer)
+    }
+
     @Test fun semEvidenciaNaoInferePerfilIdw13() {
         val evidence = WatchfaceCompatibility.Evidence(null, null, null)
         assertEquals(WatchfaceCompatibility.Status.SEM_EVIDENCIA, evidence.status)
