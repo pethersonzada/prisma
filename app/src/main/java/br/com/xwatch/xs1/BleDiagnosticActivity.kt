@@ -659,6 +659,7 @@ class BleDiagnosticActivity : Activity() {
     }
 
     private fun shareSession(type: String, text: String) {
+        var pendingFile: File? = null
         try {
             val suffix = when(type) {"application/json"->"json";"text/csv"->"csv";else->"txt"}
             // Mantém arquivos recentes disponíveis para aplicativos que recebem o compartilhamento.
@@ -670,6 +671,7 @@ class BleDiagnosticActivity : Activity() {
                 }?.forEach { runCatching { it.delete() } }
             }
             val file = File.createTempFile("diagnostico-xs1-", ".$suffix", cacheDir)
+            pendingFile = file
             file.writeText(text, Charsets.UTF_8)
             val uri = FileProvider.getUriForFile(this, "${BuildConfig.APPLICATION_ID}.provider", file)
             startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).apply {
@@ -678,7 +680,9 @@ class BleDiagnosticActivity : Activity() {
                 clipData = android.content.ClipData.newUri(contentResolver, "Diagnóstico XS-1", uri)
                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
             }, "Compartilhar diagnóstico"))
+            pendingFile = null
         } catch (_: Exception) {
+            pendingFile?.let { runCatching { it.delete() } }
             AlertDialog.Builder(this).setMessage("Não foi possível preparar o arquivo para compartilhamento.")
                 .setPositiveButton("OK", null).show()
         }
