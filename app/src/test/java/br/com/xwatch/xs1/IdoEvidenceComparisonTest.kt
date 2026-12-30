@@ -32,6 +32,16 @@ class IdoEvidenceComparisonTest {
         assertEquals(listOf(IdoEvidenceComparison.Difference(3, 2, null)), result.differences)
     }
 
+    @Test fun resumoMostraOffsetsHexadecimaisSemInterpretacao() {
+        val first = bytes("02 07 00 04 40")
+        val second = bytes("02 07 00 04 41 10")
+        val result = IdoEvidenceComparison.compare(IdoQueries.Query.EXTENDED_FEATURES, first, second)!!
+        assertEquals("Diferenças em 2 posição(ões): offset 4: 0x40 -> 0x41; offset 5: ausente -> 0x10",
+            result.summary())
+        assertEquals("Payloads idênticos",
+            IdoEvidenceComparison.compare(IdoQueries.Query.EXTENDED_FEATURES, first, first)!!.summary())
+    }
+
     @Test fun rejeitaComandosOuPacotesIncompativeis() {
         val features = bytes("02 02 FB 0A")
         val extended = bytes("02 07 00 04")

@@ -6,7 +6,19 @@ package br.com.xwatch.xs1
  */
 internal object IdoEvidenceComparison {
     data class Difference(val offset: Int, val first: Int?, val second: Int?)
-    data class Result(val identical: Boolean, val differences: List<Difference>)
+    data class Result(val identical: Boolean, val differences: List<Difference>) {
+        fun summary(): String = if (identical) {
+            "Payloads idênticos"
+        } else buildString {
+            append("Diferenças em ").append(differences.size).append(" posição(ões): ")
+            append(differences.joinToString("; ") { difference ->
+                "offset ${difference.offset}: ${formatByte(difference.first)} -> ${formatByte(difference.second)}"
+            })
+        }
+    }
+
+    private fun formatByte(value: Int?): String =
+        value?.let { "0x%02X".format(it) } ?: "ausente"
 
     fun compare(query: IdoQueries.Query, first: ByteArray, second: ByteArray): Result? {
         if (query != IdoQueries.Query.FEATURES && query != IdoQueries.Query.EXTENDED_FEATURES) return null
