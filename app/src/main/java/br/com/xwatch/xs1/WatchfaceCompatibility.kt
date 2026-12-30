@@ -31,6 +31,8 @@ internal object WatchfaceCompatibility {
             append(featuresHex?.take(160) ?: "sem resposta disponível")
             append("; funcionalidades estendidas: ")
             append(extendedFeaturesHex?.take(160) ?: "sem resposta disponível")
+            append("; handshake de transferência verificado: ").append(if (transferHandshakeVerified) "sim" else "não")
+            append("; perfil de destino verificado: ").append(if (targetProfileVerified) "sim" else "não")
             append("; transferência IWF bloqueada até homologação física e recuperação comprovada.")
         }
     }

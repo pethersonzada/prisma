@@ -82,4 +82,17 @@ class WatchfaceCompatibilityTest {
         }
     }
 
+    @Test fun resumoExplicitaVerificacoesSemPrometerTransferencia() {
+        val device = IdoDeviceInfo.Info(0x1EB0, 1, 1, 0, 83)
+        val incomplete = WatchfaceCompatibility.Evidence(device, null, null, true, false)
+        assertTrue(incomplete.summary().contains("handshake de transferência verificado: sim"))
+        assertTrue(incomplete.summary().contains("perfil de destino verificado: não"))
+        assertFalse(incomplete.canTransfer)
+
+        val pending = WatchfaceCompatibility.Evidence(device, null, null, true, true)
+        assertTrue(pending.summary().contains("perfil de destino verificado: sim"))
+        assertTrue(pending.summary().contains("transferência IWF bloqueada"))
+        assertFalse(pending.canTransfer)
+    }
+
 }
