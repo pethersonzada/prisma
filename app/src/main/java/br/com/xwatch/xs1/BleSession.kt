@@ -168,6 +168,8 @@ class BleSession(context: Context) {
     private var idoInfo: IdoDeviceInfo.Info? = null
     private var idoBattery: IdoQueries.Battery? = null
     private var idoLive: IdoQueries.LiveData? = null
+    private var faceFeaturesHex: String? = null
+    private var faceExtendedHex: String? = null
     private var idoChannels = false
     private var idoBulkChannel = false
 
@@ -708,6 +710,18 @@ class BleSession(context: Context) {
     private fun acceptIdoReply(reply: IdoQueries.Reply) {
         lastUpdate = System.currentTimeMillis()
         reply.deviceInfo?.let { idoInfo = it }
+        when (reply.query) {
+            IdoQueries.Query.FEATURES -> faceFeaturesHex = reply.rawHex
+            IdoQueries.Query.EXTENDED_FEATURES -> faceExtendedHex = reply.rawHex
+            else -> Unit
+        }
+        if (reply.query == IdoQueries.Query.DEVICE_INFO ||
+            reply.query == IdoQueries.Query.FEATURES ||
+            reply.query == IdoQueries.Query.EXTENDED_FEATURES) {
+            log("Mostradores: " + WatchfaceCompatibility.Evidence(
+                idoInfo, faceFeaturesHex, faceExtendedHex
+            ).summary())
+        }
         reply.battery?.let { idoBattery = it }
         reply.liveData?.let { data ->
             idoLive = data
