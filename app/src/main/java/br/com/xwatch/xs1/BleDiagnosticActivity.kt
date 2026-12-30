@@ -199,6 +199,13 @@ class BleDiagnosticActivity : Activity() {
                     query(IdoQueries.Query.FEATURES)
                 }
             }
+            FaceScreen.Action.CHECK_EXTENDED->{
+                if(!state.connected){faceScreen.message.text="Conecte o XS-1 para consultar as capacidades estendidas."}
+                else {
+                    faceScreen.message.text="Consulta 02 07 enviada. Confira a resposta HEX em Avançado. Nenhum bit foi homologado como suporte IWF."
+                    query(IdoQueries.Query.EXTENDED_FEATURES)
+                }
+            }
             FaceScreen.Action.IMPORT_IWF->startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).apply{type="*/*";addCategory(Intent.CATEGORY_OPENABLE)},124)
             FaceScreen.Action.IMAGE->startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).apply{type="image/*";addCategory(Intent.CATEGORY_OPENABLE)},123)
             FaceScreen.Action.SAVE->saveFaceDialog(false)
