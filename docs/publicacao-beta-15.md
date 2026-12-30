@@ -20,7 +20,7 @@ Esta é uma **candidata** de pré-release Android. Não representa autorização
 
 - [ ] CI do **commit exato** a publicar concluído com sucesso: testes Debug/Release, lint, compilação e auditoria de ambos os manifests.
 - [ ] Conferir que o APK Release não contém `BIND_NOTIFICATION_LISTENER_SERVICE`.
-- [ ] Confirmar versão inédita `0.1.0-beta.15` e `versionCode` superior ao de **todos** os APKs publicados (sugestão inicial: `17`; validar antes de usar).
+- [ ] Confirmar versão inédita `0.1.0-beta.15` e determinar o `versionCode` a partir dos APKs publicados; exigir valor estritamente maior que **todos** os anteriores. Não presumir que o número da beta equivale ao `versionCode`.
 - [ ] Confirmar que os segredos de assinatura e `XWATCH_RELEASE_TOKEN` estão disponíveis e que o token identifica `pethersonzada`.
 - [ ] Confirmar SHA-256 do certificado do APK candidato contra APKs anteriores; preferir `XWATCH_SIGNING_CERT_SHA256` configurado com certificado confiável.
 - [ ] Conferir as notas públicas e o bloqueio de transferência IWF.
