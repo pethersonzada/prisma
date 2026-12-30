@@ -68,4 +68,18 @@ class WatchfaceQueryStatusTest {
         assertEquals("solicitada sem resposta", retry.copy(active = false).label())
     }
 
+    @Test fun reiniciarConsultaLimpaRespostaETimeoutDaTentativaAnterior() {
+        val afterReply = WatchfaceQueryStatus.Snapshot().start().receive()
+        assertEquals("resposta recebida", afterReply.label())
+        val retry = afterReply.start()
+        assertEquals("em andamento", retry.label())
+        org.junit.Assert.assertFalse(retry.responseReceived)
+        val afterTimeout = retry.timeout()
+        assertEquals("timeout", afterTimeout.label())
+        val retryAfterTimeout = afterTimeout.start()
+        assertEquals("em andamento", retryAfterTimeout.label())
+        org.junit.Assert.assertFalse(retryAfterTimeout.timedOut)
+        org.junit.Assert.assertTrue(retryAfterTimeout.historicalTimeout)
+    }
+
 }

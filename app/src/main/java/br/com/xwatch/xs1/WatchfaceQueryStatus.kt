@@ -14,7 +14,7 @@ internal object WatchfaceQueryStatus {
         val active: Boolean = false,
         val historicalTimeout: Boolean = false
     ) {
-        fun start(): Snapshot = copy(started = true, active = true)
+        fun start(): Snapshot = copy(responseReceived = false, timedOut = false, started = true, active = true)
         fun receive(): Snapshot = copy(responseReceived = true, active = false)
         fun timeout(): Snapshot = copy(timedOut = true, active = false, historicalTimeout = true)
         fun reconnect(): Snapshot = Snapshot(historicalTimeout = historicalTimeout)
