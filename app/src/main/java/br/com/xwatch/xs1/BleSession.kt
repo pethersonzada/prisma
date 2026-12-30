@@ -189,18 +189,16 @@ class BleSession(context: Context) {
         append("Canais IDO nesta sessão: ").append(if (idoChannels) "identificados" else "não identificados").append("\n")
         append("Interpretação: estado da conexão e reconhecimento IDO são indicadores distintos.\n")
         append("Dispositivo: ").append(idoInfo?.let { "ID experimental 0x%04X; firmware %d".format(it.deviceId, it.firmwareCode) } ?: "sem identificação recebida").append("\n")
-        append("Consulta 02 02: ").append(when {
-            faceFeaturesHex != null -> "resposta recebida"
-            IdoQueries.Query.FEATURES in timedOutQueries -> "timeout"
-            IdoQueries.Query.FEATURES in faceQueriesRequested -> "solicitada sem resposta"
-            else -> "não iniciada"
-        }).append("\n")
-        append("Consulta 02 07: ").append(when {
-            faceExtendedHex != null -> "resposta recebida"
-            IdoQueries.Query.EXTENDED_FEATURES in timedOutQueries -> "timeout"
-            IdoQueries.Query.EXTENDED_FEATURES in faceQueriesRequested -> "solicitada sem resposta"
-            else -> "não iniciada"
-        }).append("\n")
+        append("Consulta 02 02: ").append(WatchfaceQueryStatus.label(
+            faceFeaturesHex != null,
+            IdoQueries.Query.FEATURES in timedOutQueries,
+            IdoQueries.Query.FEATURES in faceQueriesRequested
+        )).append("\n")
+        append("Consulta 02 07: ").append(WatchfaceQueryStatus.label(
+            faceExtendedHex != null,
+            IdoQueries.Query.EXTENDED_FEATURES in timedOutQueries,
+            IdoQueries.Query.EXTENDED_FEATURES in faceQueriesRequested
+        )).append("\n")
         append(WatchfaceCompatibility.Evidence(idoInfo, faceFeaturesHex, faceExtendedHex).summary())
         append("\nHEX 02 02 completo: ").append(faceFeaturesHex ?: "indisponível")
         append("\nHEX 02 07 completo: ").append(faceExtendedHex ?: "indisponível")
