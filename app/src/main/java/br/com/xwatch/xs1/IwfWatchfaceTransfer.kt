@@ -114,6 +114,43 @@ internal object IwfWatchfaceTransfer {
         return out.toByteArray()
     }
 
+    /**
+     * Cria um contêiner IWF local para intercâmbio e inspeção.
+     * PNG é recurso de prévia, não codificação de mostrador homologada para XS-1.
+     */
+    fun createLocalContainer(name: String, previewPng: ByteArray): ByteArray {
+        require(name.isNotBlank() && name.length <= 80) { "Nome inválido" }
+        require(previewPng.size in 8..(MAX_BYTES - 1024)) { "Imagem excede o limite" }
+        require(previewPng.copyOfRange(0, 8).contentEquals(
+            byteArrayOf(-119, 80, 78, 71, 13, 10, 26, 10)
+        )) { "Imagem deve ser PNG" }
+        val metadata = JSONObject()
+            .put("version", 1)
+            .put("name", name)
+            .put("deviceId", "não homologado")
+            .put("clouddialversion", -1)
+            .put("preview", "preview.png")
+            .put("item", org.json.JSONArray())
+            .toString().toByteArray(Charsets.UTF_8)
+        val entries = listOf("iwf.json" to metadata, "preview.png" to previewPng)
+        val tableSize = 8 + entries.size * 40
+        val total = tableSize.toLong() + entries.sumOf { it.second.size.toLong() }
+        require(total <= MAX_BYTES) { "Contêiner excede 2 MiB" }
+        val out = ByteArray(total.toInt())
+        byteArrayOf(105, 119, 102, 0, 1, 0, 2, 0).copyInto(out)
+        var offset = tableSize
+        entries.forEachIndexed { index, (filename, bytes) ->
+            val row = 8 + index * 40
+            filename.toByteArray(Charsets.US_ASCII).copyInto(out, row)
+            bytesLE(offset.toLong()).copyInto(out, row + 32)
+            bytesLE(bytes.size.toLong()).copyInto(out, row + 36)
+            bytes.copyInto(out, offset)
+            offset += bytes.size
+        }
+        inspect(out)
+        return out
+    }
+
     // Wire helpers for verified IDW26 D1 framing; remain disconnected from BLE.
     fun declaration(sub:Int,size:Int,filename:String):ByteArray {
         require(sub==8 || sub==1)
