@@ -192,6 +192,13 @@ class BleDiagnosticActivity : Activity() {
     }
     private fun faceAction(action:FaceScreen.Action){
         when(action){
+            FaceScreen.Action.CHECK_COMPATIBILITY->{
+                if(!state.connected){faceScreen.message.text="Conecte o XS-1 para consultar as capacidades."}
+                else {
+                    faceScreen.message.text="Consulta de funcionalidades enviada. Confira a resposta HEX em Avançado. A resposta ainda não comprova suporte IWF."
+                    query(IdoQueries.Query.FEATURES)
+                }
+            }
             FaceScreen.Action.IMPORT_IWF->startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).apply{type="*/*";addCategory(Intent.CATEGORY_OPENABLE)},124)
             FaceScreen.Action.IMAGE->startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).apply{type="image/*";addCategory(Intent.CATEGORY_OPENABLE)},123)
             FaceScreen.Action.SAVE->saveFaceDialog(false)

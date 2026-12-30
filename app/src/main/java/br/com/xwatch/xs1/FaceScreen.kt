@@ -10,7 +10,7 @@ import android.widget.*
 
 /** Watchface Studio: everything here is an offline composition, never a BLE resource. */
 internal class FaceScreen(context:Context,private val action:(Action)->Unit):LinearLayout(context){
-    enum class Action { IMPORT_IWF,IMAGE,SAVE,DUPLICATE,LIBRARY,EXPORT,NEW }
+    enum class Action { IMPORT_IWF,CHECK_COMPATIBILITY,IMAGE,SAVE,DUPLICATE,LIBRARY,EXPORT,NEW }
     private val ui=ProductUi(context)
     val preview=WatchfacePreview(context).apply{
         background=ui.shape(0xff232629.toInt(),24);clipToOutline=true
@@ -44,7 +44,8 @@ internal class FaceScreen(context:Context,private val action:(Action)->Unit):Lin
         ui.weighted(primary,ui.action("Enviar",true){}.apply{isEnabled=false;alpha=.45f},6)
         ui.weighted(primary,ui.action("Galeria"){action(Action.IMAGE)})
         ui.add(this,primary,4)
-        ui.add(this,ui.label("Envio aguarda compatibilidade do XS-1.",12f,ui.muted),8)
+        ui.add(this,ui.label("Compatibilidade de transferência ainda não confirmada para XS-1.",12f,ui.muted),8)
+        ui.add(this,ui.action("Verificar capacidades BLE"){action(Action.CHECK_COMPATIBILITY)},8)
         ui.section(this,"Biblioteca")
         val carousel=HorizontalScrollView(context).apply{isHorizontalScrollBarEnabled=false;addView(library,LayoutParams(-2,-2))}
         ui.add(this,carousel,8)
