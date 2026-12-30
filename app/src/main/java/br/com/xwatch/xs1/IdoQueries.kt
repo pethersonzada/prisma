@@ -1,7 +1,7 @@
 package br.com.xwatch.xs1
 
 /**
- * Consultas informativas IDO. Somente 02 01 foi observado no XS-1.
+ * Consultas informativas IDO. 02 01, 02 02 e 02 07 já foram observados em sessões físicas do XS-1.
  * Os layouts adicionais são hipóteses de compatibilidade com TOOBUR A200.
  */
 object IdoQueries {

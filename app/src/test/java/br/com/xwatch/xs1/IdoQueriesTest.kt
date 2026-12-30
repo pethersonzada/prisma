@@ -20,6 +20,30 @@ class IdoQueriesTest {
         assertNull(result.deviceInfo)
     }
 
+    @Test fun respostasReaisDaBeta15PreservamPayloadSemInterpretacao() {
+        val exemplos = listOf(
+            IdoQueries.Query.FEATURES to
+                "02 02 FB 0A FF 43 3F 6F 89 15 3F 0A 88 00 02 80 51 EF 64 02",
+            IdoQueries.Query.EXTENDED_FEATURES to
+                "02 07 00 04 40 FF 38 4C B5 3F 0B 19 00 E2 95 CF 57 01 00 14"
+        )
+        for ((query, expectedHex) in exemplos) {
+            val packet = expectedHex.split(" ").map { it.toInt(16).toByte() }.toByteArray()
+            assertEquals(20, packet.size)
+            val reply = IdoQueries.parse(query, packet)
+            assertNotNull(reply)
+            assertEquals(query, reply!!.query)
+            assertEquals(expectedHex, reply.rawHex)
+            assertNull(reply.deviceInfo)
+            assertNull(reply.battery)
+            assertNull(reply.liveData)
+            val incompatible = if (query == IdoQueries.Query.FEATURES)
+                IdoQueries.Query.EXTENDED_FEATURES else IdoQueries.Query.FEATURES
+            assertNull(IdoQueries.parse(incompatible, packet))
+            assertNull(IdoQueries.parse(query, packet.copyOfRange(1, packet.size)))
+        }
+    }
+
     @Test fun rejeitaPacotesIncompatíveis() {
         assertNull(IdoQueries.parse(IdoQueries.Query.FEATURES, byteArrayOf(2)))
         assertNull(IdoQueries.parse(IdoQueries.Query.FEATURES, byteArrayOf(2, 2)))
