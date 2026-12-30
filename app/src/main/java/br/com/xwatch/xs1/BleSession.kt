@@ -171,6 +171,8 @@ class BleSession(context: Context) {
     private var faceFeaturesHex: String? = null
     private var faceExtendedHex: String? = null
     private val faceQueriesRequested = mutableSetOf<IdoQueries.Query>()
+    // Mantém a evidência do último timeout antes de limpar a sessão BLE.
+    private var lastFaceTimeoutDiagnostic: String? = null
     private var idoChannels = false
     private var idoBulkChannel = false
 
@@ -204,6 +206,10 @@ class BleSession(context: Context) {
         append(WatchfaceCompatibility.Evidence(idoInfo, faceFeaturesHex, faceExtendedHex).summary())
         append("\nHEX 02 02 completo: ").append(faceFeaturesHex ?: "indisponível")
         append("\nHEX 02 07 completo: ").append(faceExtendedHex ?: "indisponível")
+        lastFaceTimeoutDiagnostic?.let {
+            append("\nÚltimo timeout de mostradores (sessão anterior):\n")
+            append(it).append("\n")
+        }
         append("\nTransferência IWF bloqueada; protocolo não homologado.\n")
     }
 
@@ -276,6 +282,13 @@ class BleSession(context: Context) {
             idoSelectedQuery in faceQueriesRequested &&
             (idoSelectedQuery == IdoQueries.Query.FEATURES ||
                 idoSelectedQuery == IdoQueries.Query.EXTENDED_FEATURES)) {
+            lastFaceTimeoutDiagnostic = buildString {
+                append("Consulta interrompida por timeout: ").append(idoSelectedQuery.name).append("\n")
+                append("Coletado em: ").append(java.time.Instant.ofEpochMilli(System.currentTimeMillis())).append("\n")
+                append(WatchfaceCompatibility.Evidence(idoInfo, faceFeaturesHex, faceExtendedHex).summary())
+                append("\nHEX 02 02 completo: ").append(faceFeaturesHex ?: "indisponível")
+                append("\nHEX 02 07 completo: ").append(faceExtendedHex ?: "indisponível")
+            }
             log("Mostradores: consulta ${idoSelectedQuery.name} interrompida por timeout; " +
                 "evidências antes da desconexão: " +
                 WatchfaceCompatibility.Evidence(idoInfo, faceFeaturesHex, faceExtendedHex).summary())
