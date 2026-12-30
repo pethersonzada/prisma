@@ -45,7 +45,7 @@ class MainActivity : Activity() {
         }
         fun space(height: Int) { layout.addView(TextView(this).apply { minHeight = dp(height) }) }
         val title = TextView(this).apply {
-            text = "XWatch XS-1"
+            text = getString(R.string.app_name)
             textSize = 28f
             setTextColor(getColor(R.color.brand_ink))
             setTypeface(null, Typeface.BOLD)
@@ -157,7 +157,7 @@ class MainActivity : Activity() {
         layout.addView(info)
         space(24)
         layout.addView(TextView(this).apply {
-            text = "Conectar ao XWatch"
+            text = "Conectar ao relógio"
             textSize = 18f
             setTypeface(null, Typeface.BOLD)
             setTextColor(getColor(R.color.brand_ink))

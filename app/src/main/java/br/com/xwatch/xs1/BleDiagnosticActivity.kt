@@ -352,7 +352,7 @@ class BleDiagnosticActivity : Activity() {
             reportJson.put("btsnoop_summary",lastCapture);reportJson.put("health_status",state.sync)
             reportJson.put("physical_validation",BleReportSanitizer.validationJson(records))
             shareSession("application/json",reportJson.toString(2))
-        }else shareSession("text/plain","# XWatch XS-1\n\n## Eventos\n"+BleReportSanitizer.sanitize(report.joinToString("\n"))+
+        }else shareSession("text/plain","# Prisma\n\n## Eventos\n"+BleReportSanitizer.sanitize(report.joinToString("\n"))+
             "\n\n## Saúde v3\n"+state.sync+"\n\n## Captura HCI\n"+lastCapture+
             "\n\n## Homologação física (declarada pelo usuário)\n"+BleReportSanitizer.validationMarkdown(records))
     }

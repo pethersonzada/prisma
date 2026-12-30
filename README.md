@@ -1,10 +1,10 @@
-# XWatch XS-1
+# Prisma
 
-<img src="docs/assets/xwatch-logo-fundo-aco.webp" width="140" alt="Marca sobre aço escuro"/> <img src="docs/assets/xwatch-logo-fundo-titanio.webp" width="140" alt="Marca sobre titânio"/>
+<img src="docs/assets/xwatch-logo-fundo-aco.webp" width="140" alt="Prisma em tema escuro"/> <img src="docs/assets/xwatch-logo-fundo-titanio.webp" width="140" alt="Prisma em tema claro"/>
 
-Identidade visual Aço + Vermelho Leica. O aplicativo acompanha o tema do Android. [Prévia da área segura dos ícones](docs/assets/launcher-safe-zone.png).
+Identidade visual Prisma: losango em aço escuro e titânio, com vermelho Leica nas ações do app. O aplicativo acompanha o tema do Android. [Prévia da área segura dos ícones](docs/assets/launcher-safe-zone.png).
 
-Aplicativo Android experimental em Kotlin para investigar o Bluetooth BLE do XWatch Prisma XS-1 e distribuir atualizações do próprio aplicativo.
+Aplicativo Android independente em Kotlin para conectar, sincronizar e investigar o Bluetooth BLE do relógio XWatch Prisma XS-1.
 
 ## Planejamento
 
@@ -40,11 +40,11 @@ Quando configurado em Settings > Secrets and variables > Actions > Repository se
 
 ## Procedimento de publicação Android
 
-**Canal:** [Publicar Android](https://github.com/pethersonzada/xwatch-xs1/actions/workflows/release.yml), acionamento manual na `main`. `experimental` usa `X.Y.Z-beta.N` e gera pré-release; `stable` usa `X.Y.Z`. A publicação do **aplicativo Android** não autoriza gravação de firmware no relógio.
+**Canal:** [Publicar Android](https://github.com/pethersonzada/prisma/actions/workflows/release.yml), acionamento manual na `main`. `experimental` usa `X.Y.Z-beta.N` e gera pré-release; `stable` usa `X.Y.Z`. A publicação do **aplicativo Android** não autoriza gravação de firmware no relógio.
 
-**Pré-requisitos:** código aprovado; `version` inédita; `version_code` inteiro estritamente maior que todos os APKs anteriores; segredos `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD`, `XWATCH_RELEASE_TOKEN` pertencente a `pethersonzada` e preferencialmente `XWATCH_SIGNING_CERT_SHA256` extraído de APK confiável. Preservar a chave de assinatura original.
+**Pré-requisitos:** código aprovado; `version_name` inédita; `version_code` inteiro estritamente maior que todos os APKs anteriores; segredos `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD`, `XWATCH_RELEASE_TOKEN` pertencente a `pethersonzada` e preferencialmente `XWATCH_SIGNING_CERT_SHA256` extraído de APK confiável. Preservar a chave de assinatura original.
 
-**Passos:** em Actions, selecionar **Run workflow** na `main`, informar `confirmation=PUBLICAR`, versão sem prefixo `v`, código e canal. O workflow verifica origem, tags existentes, executa testes e lint, compila APK assinado, valida pacote `br.com.xwatch.xs1`, certificado e histórico de `versionCode`, gera `SHA256SUMS.txt` e publica em [Releases](https://github.com/pethersonzada/xwatch-xs1/releases). Depois, conferir tipo de release, arquivos e checksum, instalar em aparelho de teste e validar BLE somente com operações autorizadas.
+**Passos:** em Actions, selecionar **Run workflow** na `main`, informar `confirmation=PUBLICAR`, versão sem prefixo `v`, código e canal. O workflow verifica origem, tags existentes, executa testes e lint, compila APK assinado, valida pacote `br.com.xwatch.xs1`, certificado e histórico de `versionCode`, gera `SHA256SUMS.txt` e publica em [Releases](https://github.com/pethersonzada/prisma/releases). Depois, conferir tipo de release, arquivos e checksum, instalar em aparelho de teste e validar BLE somente com operações autorizadas.
 
 **Falhas:** verificar logs e se tag/release já existem antes de reexecutar; nunca sobrescrever tags, trocar certificado, reduzir `versionCode` ou forçar atualização de firmware. Uma publicação anterior não é desfeita automaticamente. Alterações no pipeline passam por PR; commits devem ter autor e committer `pethersonzada`, sem bots.
 

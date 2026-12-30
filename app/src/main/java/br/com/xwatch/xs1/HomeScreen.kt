@@ -9,7 +9,7 @@ import java.util.Date
 
 internal class HomeScreen(context:Context, sync:()->Unit, connect:()->Unit):LinearLayout(context){
     private val ui=ProductUi(context)
-    private val name=ui.label("XWatch XS-1",23f,ui.ink,true)
+    private val name=ui.label("XWatch XS-1",14f,ui.muted)
     private val connection=ui.label("Desconectado",13f,ui.muted)
     private val dot=android.view.View(context)
     private val battery=ui.label("—%",16f,ui.ink,true)
@@ -26,7 +26,8 @@ internal class HomeScreen(context:Context, sync:()->Unit, connect:()->Unit):Line
         orientation=VERTICAL
         val header=ui.row()
         val words=ui.column()
-        ui.add(words,name,7)
+        ui.add(words,ui.label(context.getString(R.string.app_name),28f,ui.ink,true),5)
+        ui.add(words,name,5)
         val status=ui.row().apply{
             addView(dot,LayoutParams(ui.dp(9),ui.dp(9)).apply{marginEnd=ui.dp(7)})
             addView(connection)

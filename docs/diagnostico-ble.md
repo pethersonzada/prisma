@@ -5,7 +5,7 @@ Levantar evidências sobre a interface Bluetooth Low Energy do relógio antes de
 
 ## Procedimento no Android
 1. Ative Bluetooth no telefone e mantenha o relógio ligado, próximo e com bateria suficiente.
-2. Abra **Diagnóstico BLE do relógio** no aplicativo XWatch XS-1.
+2. Abra **Diagnóstico BLE do relógio** no aplicativo Prisma.
 3. Autorize as permissões solicitadas. Em Android 11 ou anterior, a descoberta BLE também pode depender da localização do telefone estar ativada.
 4. Toque em **Buscar dispositivos (12 segundos)**. Selecione apenas um dispositivo que você tenha identificado como seu relógio. O nome anunciado pode variar.
 5. Aguarde a conexão e a enumeração dos serviços e características GATT.

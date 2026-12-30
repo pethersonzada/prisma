@@ -119,7 +119,7 @@ class XWatchConnectionService : Service() {
         val updated = if (state.updatedAt > 0) java.text.DateFormat.getTimeInstance(java.text.DateFormat.SHORT).format(java.util.Date(state.updatedAt)) else "—"
         return Notification.Builder(this,CHANNEL)
             .setSmallIcon(R.drawable.ic_xwatch_notification)
-            .setContentTitle(state.name)
+            .setContentTitle("${getString(R.string.app_name)} · ${state.name}")
             .setContentText("${label} • bateria ${state.battery?.let { "$it%" } ?: "—"} • $updated")
             .setContentIntent(open).setOnlyAlertOnce(true).setOngoing(true)
             .setVisibility(Notification.VISIBILITY_PRIVATE)

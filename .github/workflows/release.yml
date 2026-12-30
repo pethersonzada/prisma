@@ -186,7 +186,7 @@ jobs:
           FLAGS=()
           if [[ "$CHANNEL" == "experimental" ]]; then FLAGS+=(--prerelease); else FLAGS+=(--latest); fi
           gh release create "$TAG" "dist/xwatch-xs1-$TAG.apk" dist/SHA256SUMS.txt \
-            --target "$GITHUB_SHA" --title "XWatch XS-1 $TAG" \
+            --target "$GITHUB_SHA" --title "Prisma $TAG" \
             --notes "APK Android assinado. Versão $VERSION (versionCode $VERSION_CODE)." \
             "${FLAGS[@]}"
       - name: Limpar arquivo de assinatura

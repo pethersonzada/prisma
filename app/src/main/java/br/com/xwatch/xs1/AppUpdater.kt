@@ -17,7 +17,7 @@ import android.provider.Settings
 data class AppRelease(val tag: String, val notes: String, val assetId: Long, val digest: String, val size: Long, val versionCode: Long? = null)
 
 object AppUpdater {
-    private const val API = "https://api.github.com/repos/pethersonzada/xwatch-xs1"
+    private const val API = "https://api.github.com/repos/pethersonzada/prisma"
 
     private fun request(url: String, accept: String): HttpURLConnection =
         (URL(url).openConnection() as HttpURLConnection).apply {
@@ -60,7 +60,7 @@ object AppUpdater {
             conn.useCaches = false
             conn.setRequestProperty("Cache-Control", "no-cache, no-store, max-age=0")
             conn.setRequestProperty("Pragma", "no-cache")
-            conn.setRequestProperty("User-Agent", "XWatch-XS1")
+            conn.setRequestProperty("User-Agent", "Prisma")
             val status = conn.responseCode
             check(status == 200) { "GitHub retornou HTTP $status" }
             return JSONArray(conn.inputStream.bufferedReader().use { it.readText() })

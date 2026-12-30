@@ -1,6 +1,6 @@
 <vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
-    <path android:fillColor="#FFFFFFFF" android:pathData="M76,41 H77.4 Q79,41 79,42.6 V48.4 Q79,50 77.4,50 H76 Z"/>
-    <path android:strokeColor="#FFFFFFFF" android:strokeWidth="3" android:pathData="M42,33.5 H66 Q74.5,33.5 74.5,42 V66 Q74.5,74.5 66,74.5 H42 Q33.5,74.5 33.5,66 V42 Q33.5,33.5 42,33.5 Z"/>
-    <path android:strokeColor="#FFFFFFFF" android:strokeWidth="3.2" android:strokeLineCap="round" android:strokeLineJoin="round" android:pathData="M45.5,49 L54,54 L66.7,46"/>
-    <path android:fillColor="#FFFFFFFF" android:pathData="M54,51 A3,3 0,1 1,54,57 A3,3 0,1 1,54,51 Z"/>
+    <!-- Prisma: contorno e face vazada, sem fundo no foreground. -->
+    <group android:scaleX=".078125" android:scaleY=".078125" android:translateX="14" android:translateY="14">
+        <path android:fillColor="#FFFFFFFF" android:fillType="evenOdd" android:pathData="M512 128 C527 128 539 136 547 151 L807 610 Q821 635 801 654 L538 885 Q512 907 486 885 L225 658 Q202 638 215 611 L477 151 C485 136 497 128 512 128 Z M533 230 Q533 219 542 224 L770 626 Q774 632 768 637 L543 827 Q532 835 532 822 Z"/>
+    </group>
 </vector>
