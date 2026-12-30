@@ -33,4 +33,25 @@ class WatchfaceCompatibilityTest {
         assertEquals(WatchfaceCompatibility.Status.SEM_EVIDENCIA, evidence.status)
         assertFalse(evidence.summary().contains("IDW13"))
     }
+    @Test fun ausenciaDeRespostaNaoAfirmaConsultaNaoRealizada() {
+        val evidence = WatchfaceCompatibility.Evidence(null, null, null)
+        assertTrue(evidence.summary().contains("funcionalidades: sem resposta disponível"))
+        assertTrue(evidence.summary().contains("funcionalidades estendidas: sem resposta disponível"))
+        assertFalse(evidence.canTransfer)
+    }
+
+    @Test fun respostaParcialPreservaAusenciaDeOutraResposta() {
+        val evidence = WatchfaceCompatibility.Evidence(null, "02 02 01", null)
+        assertTrue(evidence.summary().contains("funcionalidades: 02 02 01"))
+        assertTrue(evidence.summary().contains("funcionalidades estendidas: sem resposta disponível"))
+        assertFalse(evidence.canTransfer)
+    }
+
+    @Test fun handshakeSemPerfilValidadoNaoLiberaTransferencia() {
+        val evidence = WatchfaceCompatibility.Evidence(null, "02 02 FF", "02 07 FF", true, false)
+        assertEquals(WatchfaceCompatibility.Status.CAPACIDADES_SEM_IDENTIFICACAO, evidence.status)
+        assertFalse(evidence.canTransfer)
+        assertTrue(evidence.summary().contains("transferência IWF bloqueada"))
+    }
+
 }
