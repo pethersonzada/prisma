@@ -667,6 +667,7 @@ class BleDiagnosticActivity : Activity() {
             startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).apply {
                 this.type = type
                 putExtra(Intent.EXTRA_STREAM, uri)
+                clipData = android.content.ClipData.newUri(contentResolver, "Diagnóstico XS-1", uri)
                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
             }, "Compartilhar diagnóstico"))
         } catch (_: Exception) {
