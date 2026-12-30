@@ -27,4 +27,26 @@ class WatchfaceQueryStatusTest {
         assertEquals("resposta recebida", WatchfaceQueryStatus.label(true, true, true, true))
     }
 
+    @Test fun cicloConsultaTimeoutDesconexaoReconexaoNaoReaproveitaEstadoAntigo() {
+        val initial = WatchfaceQueryStatus.Snapshot()
+        assertEquals("não iniciada", initial.label())
+        val started = initial.start()
+        assertEquals("em andamento", started.label())
+        val failed = started.timeout()
+        assertEquals("timeout", failed.label())
+        org.junit.Assert.assertTrue(failed.historicalTimeout)
+        val reconnected = failed.reconnect()
+        assertEquals("não iniciada", reconnected.label())
+        org.junit.Assert.assertTrue(reconnected.historicalTimeout)
+        assertEquals("em andamento", reconnected.start().label())
+        assertEquals("resposta recebida", reconnected.start().receive().label())
+    }
+
+    @Test fun respostaAntesDeTimeoutNaoCriaFalhaHistorica() {
+        val success = WatchfaceQueryStatus.Snapshot().start().receive()
+        assertEquals("resposta recebida", success.label())
+        org.junit.Assert.assertFalse(success.historicalTimeout)
+        assertEquals("não iniciada", success.reconnect().label())
+    }
+
 }
