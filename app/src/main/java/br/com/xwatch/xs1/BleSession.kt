@@ -190,6 +190,7 @@ class BleSession(context: Context) {
         append("Estado da conexão: ").append(connectionState.state.name).append("\n")
         append("Canais IDO nesta sessão: ").append(if (idoChannels) "identificados" else "não identificados").append("\n")
         append("Interpretação: estado da conexão e reconhecimento IDO são indicadores distintos.\n")
+        append("Escopo: as consultas abaixo pertencem apenas à conexão atual; falhas preservadas aparecem separadamente.\n")
         append("Dispositivo: ").append(idoInfo?.let { "ID experimental 0x%04X; firmware %d".format(it.deviceId, it.firmwareCode) } ?: "sem identificação recebida").append("\n")
         append("Consulta 02 02: ").append(WatchfaceQueryStatus.label(
             faceFeaturesHex != null,
@@ -207,7 +208,8 @@ class BleSession(context: Context) {
         append("\nHEX 02 02 completo: ").append(faceFeaturesHex ?: "indisponível")
         append("\nHEX 02 07 completo: ").append(faceExtendedHex ?: "indisponível")
         lastFaceTimeoutDiagnostic?.let {
-            append("\nÚltimo timeout de mostradores (sessão interrompida):\n")
+            append("\nRegistro histórico em memória, anterior ou distinto da conexão atual; não representa uma consulta ativa.\n")
+            append("Último timeout de mostradores (sessão interrompida):\n")
             append(it).append("\n")
         }
         append("\nTransferência IWF bloqueada; protocolo não homologado.\n")
