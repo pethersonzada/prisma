@@ -81,10 +81,10 @@ jobs:
           gradle-version: '8.9'
       - name: Verificar segredos necessários
         env:
-          KEYSTORE: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
-          STORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
-          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
-          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          KEYSTORE: ${{ secrets.PRISMA_ANDROID_KEYSTORE_BASE64 || secrets.ANDROID_KEYSTORE_BASE64 }}
+          STORE_PASSWORD: ${{ secrets.PRISMA_ANDROID_KEYSTORE_PASSWORD || secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.PRISMA_ANDROID_KEY_ALIAS || secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.PRISMA_ANDROID_KEY_PASSWORD || secrets.ANDROID_KEY_PASSWORD }}
         run: |
           set -euo pipefail
           [[ -n "$KEYSTORE" && -n "$STORE_PASSWORD" && -n "$KEY_ALIAS" && -n "$KEY_PASSWORD" ]] || {
@@ -93,7 +93,7 @@ jobs:
           }
       - name: Preparar chave de assinatura
         env:
-          KEYSTORE: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE: ${{ secrets.PRISMA_ANDROID_KEYSTORE_BASE64 || secrets.ANDROID_KEYSTORE_BASE64 }}
         run: |
           set -euo pipefail
           umask 077
@@ -101,9 +101,9 @@ jobs:
           echo "ANDROID_KEYSTORE_PATH=$RUNNER_TEMP/xwatch-release.jks" >> "$GITHUB_ENV"
       - name: Compilar APK assinado
         env:
-          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
-          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
-          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.PRISMA_ANDROID_KEYSTORE_PASSWORD || secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.PRISMA_ANDROID_KEY_ALIAS || secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.PRISMA_ANDROID_KEY_PASSWORD || secrets.ANDROID_KEY_PASSWORD }}
         run: |
           set -euo pipefail
           gradle --no-daemon :app:testReleaseUnitTest :app:lintRelease :app:assembleRelease -PreleaseVersion="$VERSION" -PreleaseCode="$VERSION_CODE"
@@ -122,11 +122,11 @@ jobs:
           sha256sum "xwatch-xs1-$TAG.apk" > SHA256SUMS.txt
       - name: Conferir certificado e progressão do versionCode
         env:
-          GH_TOKEN: ${{ secrets.XWATCH_RELEASE_TOKEN }}
-          EXPECTED_CERT: ${{ secrets.XWATCH_SIGNING_CERT_SHA256 }}
+          GH_TOKEN: ${{ secrets.PRISMA_RELEASE_TOKEN || secrets.XWATCH_RELEASE_TOKEN }}
+          EXPECTED_CERT: ${{ vars.PRISMA_ANDROID_CERT_SHA256 || secrets.XWATCH_SIGNING_CERT_SHA256 }}
         run: |
           set -euo pipefail
-          [[ -n "$GH_TOKEN" ]] || { echo "::error::Falta XWATCH_RELEASE_TOKEN."; exit 1; }
+          [[ -n "$GH_TOKEN" ]] || { echo "::error::Falta PRISMA_RELEASE_TOKEN (ou legado XWATCH_RELEASE_TOKEN)."; exit 1; }
           APK="dist/xwatch-xs1-$TAG.apk"
           SIGNER="$(find "$ANDROID_HOME/build-tools" -name apksigner -type f | sort -V | tail -n 1)"
           AAPT="$(find "$ANDROID_HOME/build-tools" -name aapt -type f | sort -V | tail -n 1)"
@@ -137,7 +137,7 @@ jobs:
           # conferida abaixo contra TODOS os APKs previamente publicados.
           if [[ -n "$EXPECTED_CERT" ]]; then
             [[ "$EXPECTED_CERT" =~ ^[[:xdigit:]]{64}$ ]] || {
-              echo "::error::XWATCH_SIGNING_CERT_SHA256 deve conter 64 dígitos hexadecimais."
+              echo "::error::PRISMA_ANDROID_CERT_SHA256 deve conter 64 dígitos hexadecimais."
               exit 1
             }
             [[ "${NEW_CERT,,}" == "${EXPECTED_CERT,,}" ]] || {
@@ -179,7 +179,7 @@ jobs:
           fi
       - name: Publicar release com identidade do proprietário
         env:
-          GH_TOKEN: ${{ secrets.XWATCH_RELEASE_TOKEN }}
+          GH_TOKEN: ${{ secrets.PRISMA_RELEASE_TOKEN || secrets.XWATCH_RELEASE_TOKEN }}
           CHANNEL: ${{ inputs.channel }}
         run: |
           set -euo pipefail
