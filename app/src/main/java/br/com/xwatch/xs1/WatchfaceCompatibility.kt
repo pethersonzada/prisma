@@ -1,0 +1,35 @@
+package br.com.xwatch.xs1
+
+/**
+ * Classificação conservadora de evidências de mostradores.
+ * Os bytes de funcionalidades IDO não têm mapeamento IWF validado no XS-1.
+ */
+internal object WatchfaceCompatibility {
+    enum class Status { SEM_EVIDENCIA, IDENTIFICADO_SEM_PROTOCOLO, AGUARDANDO_HOMOLOGACAO }
+
+    data class Evidence(
+        val device: IdoDeviceInfo.Info?,
+        val featuresHex: String?,
+        val extendedFeaturesHex: String?,
+        val transferHandshakeVerified: Boolean = false,
+        val targetProfileVerified: Boolean = false
+    ) {
+        val status: Status get() = when {
+            transferHandshakeVerified && targetProfileVerified -> Status.AGUARDANDO_HOMOLOGACAO
+            device != null -> Status.IDENTIFICADO_SEM_PROTOCOLO
+            else -> Status.SEM_EVIDENCIA
+        }
+
+        // Nenhum conjunto de respostas informativas autoriza gravar no relógio.
+        val canTransfer: Boolean get() = false
+
+        fun summary(): String = buildString {
+            append(device?.let { "Dispositivo 0x%04X".format(it.deviceId) } ?: "Dispositivo não identificado")
+            append("; funcionalidades: ")
+            append(featuresHex?.take(160) ?: "não consultadas")
+            append("; funcionalidades estendidas: ")
+            append(extendedFeaturesHex?.take(160) ?: "não consultadas")
+            append("; transferência IWF bloqueada até homologação física e recuperação comprovada.")
+        }
+    }
+}
