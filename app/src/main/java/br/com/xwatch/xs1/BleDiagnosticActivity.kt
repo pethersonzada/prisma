@@ -195,14 +195,14 @@ class BleDiagnosticActivity : Activity() {
             FaceScreen.Action.CHECK_COMPATIBILITY->{
                 if(!state.connected){faceScreen.message.text="Conecte o XS-1 para consultar as capacidades."}
                 else {
-                    faceScreen.message.text="Consulta 02 02 solicitada. Verifique em Avançado se a operação iniciou e se houve resposta HEX. O protocolo IWF ainda não foi identificado."
+                    faceScreen.message.text="Tentativa de consulta 02 02. Confira no diagnóstico IWF se foi iniciada, está em andamento ou recebeu resposta. O protocolo de transferência permanece não homologado."
                     query(IdoQueries.Query.FEATURES)
                 }
             }
             FaceScreen.Action.CHECK_EXTENDED->{
                 if(!state.connected){faceScreen.message.text="Conecte o XS-1 para consultar as capacidades estendidas."}
                 else {
-                    faceScreen.message.text="Consulta 02 07 solicitada. Verifique em Avançado se a operação iniciou e se houve resposta HEX. Nenhum bit foi homologado como suporte IWF."
+                    faceScreen.message.text="Tentativa de consulta 02 07. Confira no diagnóstico IWF se foi iniciada, está em andamento ou recebeu resposta. Nenhum bit foi homologado como suporte IWF."
                     query(IdoQueries.Query.EXTENDED_FEATURES)
                 }
             }
