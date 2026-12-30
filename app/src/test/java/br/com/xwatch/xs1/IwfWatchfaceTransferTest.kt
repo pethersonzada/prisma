@@ -36,6 +36,20 @@ class IwfWatchfaceTransferTest {
         }
     }
 
+    @Test fun localContainerRejectsInvalidDimensionsAndTruncatedHeader() {
+        val png = byteArrayOf(-119, 80, 78, 71, 13, 10, 26, 10,
+            0, 0, 0, 13, 73, 72, 68, 82, 0, 0, 0, 1, 0, 0, 0, 1,
+            8, 6, 0, 0, 0, 0, 0, 0, 0)
+        assertThrows(IllegalArgumentException::class.java) {
+            IwfWatchfaceTransfer.createLocalContainer("Teste", png.copyOf(20))
+        }
+        val invalid = png.copyOf()
+        invalid[19] = 0
+        assertThrows(IllegalArgumentException::class.java) {
+            IwfWatchfaceTransfer.createLocalContainer("Teste", invalid)
+        }
+    }
+
     @Test fun parsesBinaryAndSingleZipWrapper(){
         val raw=face()
         val result=IwfWatchfaceTransfer.inspect(raw)
