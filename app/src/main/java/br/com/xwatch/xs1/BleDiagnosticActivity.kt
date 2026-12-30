@@ -205,14 +205,14 @@ class BleDiagnosticActivity : Activity() {
             return
         }
         val report = buildString {
-            append("Comparação local de amostras IDO; a origem em sessões distintas depende do procedimento do testador.\\n")
+            append("Comparação local de amostras IDO; a origem em sessões distintas depende do procedimento do testador.\n")
             for (query in listOf(IdoQueries.Query.FEATURES, IdoQueries.Query.EXTENDED_FEATURES)) {
                 append(if (query == IdoQueries.Query.FEATURES) "02 02: " else "02 07: ")
                 val before = previous[query]
                 val after = current[query]
                 append(if (before == null || after == null) "amostra ausente em uma das coletas"
                     else IdoEvidenceComparison.compare(query, before, after)?.summary() ?: "amostras incompatíveis")
-                append('\\n')
+                append('\n')
             }
             append("Sem interpretação de bits ou autorização de transferência IWF.")
         }
