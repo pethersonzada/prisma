@@ -199,10 +199,10 @@ class BleSession(context: Context) {
             append("\nHorário: " + if (entrySession.timeAck) "ACK observado; confira o relógio" else "não confirmado")
             val faceEvidence = WatchfaceCompatibility.Evidence(idoInfo, faceFeaturesHex, faceExtendedHex)
             append("\nMostradores IWF: " + faceEvidence.status.name)
-            append("\nCapacidades BLE: " + if (faceFeaturesHex != null) "resposta recebida" else "não consultadas")
-            append("\nCapacidades estendidas: " + if (faceExtendedHex != null) "resposta recebida" else "não consultadas")
-            faceFeaturesHex?.let { append("\nHEX capacidades (02 02): " + it.take(160)) }
-            faceExtendedHex?.let { append("\nHEX estendidas (02 07): " + it.take(160)) }
+            append("\nCapacidades BLE: " + if (faceFeaturesHex != null) "resposta recebida" else "sem resposta registrada nesta sessão")
+            append("\nCapacidades estendidas: " + if (faceExtendedHex != null) "resposta recebida" else "sem resposta registrada nesta sessão")
+            faceFeaturesHex?.let { append("\nHEX capacidades (02 02): " + it.take(160) + if (it.length > 160) " [truncado]" else "") }
+            faceExtendedHex?.let { append("\nHEX estendidas (02 07): " + it.take(160) + if (it.length > 160) " [truncado]" else "") }
             append("\nTransferência IWF: bloqueada, protocolo não homologado")
             append("\nEvidências limitadas à sessão atual.")
         }
