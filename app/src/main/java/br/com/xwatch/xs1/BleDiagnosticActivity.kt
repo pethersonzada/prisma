@@ -662,6 +662,7 @@ class BleDiagnosticActivity : Activity() {
         var pendingFile: File? = null
         try {
             val suffix = when(type) {"application/json"->"json";"text/csv"->"csv";else->"txt"}
+            val format = when(type) {"application/json"->"json";"text/csv"->"csv";else->"texto"}
             // Mantém arquivos recentes disponíveis para aplicativos que recebem o compartilhamento.
             val limite = System.currentTimeMillis() - 7L * 24 * 60 * 60 * 1000
             runCatching {
@@ -670,7 +671,7 @@ class BleDiagnosticActivity : Activity() {
                         it.lastModified() < limite
                 }?.forEach { runCatching { it.delete() } }
             }
-            val file = File.createTempFile("diagnostico-xs1-", ".$suffix", cacheDir)
+            val file = File.createTempFile("diagnostico-xs1-$format-", ".$suffix", cacheDir)
             pendingFile = file
             file.writeText(text, Charsets.UTF_8)
             val uri = FileProvider.getUriForFile(this, "${BuildConfig.APPLICATION_ID}.provider", file)
