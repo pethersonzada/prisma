@@ -185,10 +185,14 @@ jobs:
           fi
           FLAGS=()
           if [[ "$CHANNEL" == "experimental" ]]; then FLAGS+=(--prerelease); else FLAGS+=(--latest); fi
+          NOTES=(--notes "APK Android assinado. Versão $VERSION (versionCode $VERSION_CODE).")
+          if [[ "$VERSION" == "0.1.0-beta.15" ]]; then
+            test -s docs/notas-beta-15.md || { echo "::error::Notas da beta.15 ausentes."; exit 1; }
+            NOTES=(--notes-file docs/notas-beta-15.md)
+          fi
           gh release create "$TAG" "dist/xwatch-xs1-$TAG.apk" dist/SHA256SUMS.txt \
             --target "$GITHUB_SHA" --title "Prisma $TAG" \
-            --notes "APK Android assinado. Versão $VERSION (versionCode $VERSION_CODE)." \
-            "${FLAGS[@]}"
+            "${NOTES[@]}" "${FLAGS[@]}"
       - name: Limpar arquivo de assinatura
         if: always()
         run: rm -f "$RUNNER_TEMP/xwatch-release.jks"
