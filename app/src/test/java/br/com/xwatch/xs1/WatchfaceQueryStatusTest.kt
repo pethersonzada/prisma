@@ -19,4 +19,12 @@ class WatchfaceQueryStatusTest {
             }
         }
     }
+    @Test fun distingueConsultaAtivaDeConsultaSemResposta() {
+        assertEquals("em andamento", WatchfaceQueryStatus.label(false, false, true, true))
+        assertEquals("solicitada sem resposta", WatchfaceQueryStatus.label(false, false, true, false))
+        assertEquals("não iniciada", WatchfaceQueryStatus.label(false, false, false, true))
+        assertEquals("timeout", WatchfaceQueryStatus.label(false, true, true, true))
+        assertEquals("resposta recebida", WatchfaceQueryStatus.label(true, true, true, true))
+    }
+
 }

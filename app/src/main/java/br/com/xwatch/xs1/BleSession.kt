@@ -192,12 +192,14 @@ class BleSession(context: Context) {
         append("Consulta 02 02: ").append(WatchfaceQueryStatus.label(
             faceFeaturesHex != null,
             IdoQueries.Query.FEATURES in timedOutQueries,
-            IdoQueries.Query.FEATURES in faceQueriesRequested
+            IdoQueries.Query.FEATURES in faceQueriesRequested,
+            idoActive && idoSelectedQuery == IdoQueries.Query.FEATURES
         )).append("\n")
         append("Consulta 02 07: ").append(WatchfaceQueryStatus.label(
             faceExtendedHex != null,
             IdoQueries.Query.EXTENDED_FEATURES in timedOutQueries,
-            IdoQueries.Query.EXTENDED_FEATURES in faceQueriesRequested
+            IdoQueries.Query.EXTENDED_FEATURES in faceQueriesRequested,
+            idoActive && idoSelectedQuery == IdoQueries.Query.EXTENDED_FEATURES
         )).append("\n")
         append(WatchfaceCompatibility.Evidence(idoInfo, faceFeaturesHex, faceExtendedHex).summary())
         append("\nHEX 02 02 completo: ").append(faceFeaturesHex ?: "indisponível")
