@@ -15,7 +15,7 @@ internal object WatchfaceCompatibility {
         val targetProfileVerified: Boolean = false
     ) {
         val status: Status get() = when {
-            transferHandshakeVerified && targetProfileVerified -> Status.AGUARDANDO_HOMOLOGACAO
+            device != null && transferHandshakeVerified && targetProfileVerified -> Status.AGUARDANDO_HOMOLOGACAO
             device != null -> Status.IDENTIFICADO_SEM_PROTOCOLO
             !featuresHex.isNullOrBlank() || !extendedFeaturesHex.isNullOrBlank() -> Status.CAPACIDADES_SEM_IDENTIFICACAO
             else -> Status.SEM_EVIDENCIA

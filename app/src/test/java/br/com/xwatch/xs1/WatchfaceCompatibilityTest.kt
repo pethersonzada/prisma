@@ -14,7 +14,7 @@ class WatchfaceCompatibilityTest {
 
     @Test fun nemHandshakeDeclaradoLiberaGravacaoSemHomologacao() {
         val evidence = WatchfaceCompatibility.Evidence(null, null, null, true, true)
-        assertEquals(WatchfaceCompatibility.Status.AGUARDANDO_HOMOLOGACAO, evidence.status)
+        assertEquals(WatchfaceCompatibility.Status.SEM_EVIDENCIA, evidence.status)
         assertFalse(evidence.canTransfer)
     }
 
@@ -52,6 +52,13 @@ class WatchfaceCompatibilityTest {
         assertEquals(WatchfaceCompatibility.Status.CAPACIDADES_SEM_IDENTIFICACAO, evidence.status)
         assertFalse(evidence.canTransfer)
         assertTrue(evidence.summary().contains("transferência IWF bloqueada"))
+    }
+
+    @Test fun homologacaoPendenteExigeIdentificacaoDoDispositivo() {
+        val device = IdoDeviceInfo.Info(0x1EB0, 1, 1, 0, 83)
+        val evidence = WatchfaceCompatibility.Evidence(device, null, null, true, true)
+        assertEquals(WatchfaceCompatibility.Status.AGUARDANDO_HOMOLOGACAO, evidence.status)
+        assertFalse(evidence.canTransfer)
     }
 
 }
