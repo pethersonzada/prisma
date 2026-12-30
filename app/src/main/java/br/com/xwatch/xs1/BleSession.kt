@@ -247,8 +247,10 @@ class BleSession(context: Context) {
 
     private fun abortTimedOutSession() {
         val connection = gatt ?: return
-        if (idoSelectedQuery == IdoQueries.Query.FEATURES ||
-            idoSelectedQuery == IdoQueries.Query.EXTENDED_FEATURES) {
+        if (idoActive && entryCommand == null && settingRequest == null &&
+            idoSelectedQuery in faceQueriesRequested &&
+            (idoSelectedQuery == IdoQueries.Query.FEATURES ||
+                idoSelectedQuery == IdoQueries.Query.EXTENDED_FEATURES)) {
             log("Mostradores: consulta ${idoSelectedQuery.name} interrompida por timeout; " +
                 "evidências antes da desconexão: " +
                 WatchfaceCompatibility.Evidence(idoInfo, faceFeaturesHex, faceExtendedHex).summary())
