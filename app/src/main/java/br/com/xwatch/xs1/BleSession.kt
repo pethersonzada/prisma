@@ -184,6 +184,10 @@ class BleSession(context: Context) {
         } ?: "Passos: —\nDistância: —\nÚltima FC: —"
     fun watchfaceDiagnostic(): String = buildString {
         append("Prisma XS-1 | Diagnóstico de mostradores | sessão atual\n")
+        append("Coletado em: ").append(java.time.Instant.ofEpochMilli(System.currentTimeMillis()).toString()).append("\n")
+        append("Conexão BLE: ").append(if (connectionState.state == BleConnectionState.State.READY || idoChannels) "ativa" else "sem canal IDO pronto").append("\n")
+        append("Canais IDO: ").append(if (idoChannels) "identificados" else "não identificados").append("\n")
+        append("Dispositivo: ").append(idoInfo?.let { "ID experimental 0x%04X; firmware %d".format(it.deviceId, it.firmwareCode) } ?: "sem identificação recebida").append("\n")
         append("Consulta 02 02: ").append(when {
             faceFeaturesHex != null -> "resposta recebida"
             IdoQueries.Query.FEATURES in timedOutQueries -> "timeout"
