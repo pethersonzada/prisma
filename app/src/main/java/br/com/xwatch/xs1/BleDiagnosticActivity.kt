@@ -206,6 +206,7 @@ class BleDiagnosticActivity : Activity() {
                     query(IdoQueries.Query.EXTENDED_FEATURES)
                 }
             }
+            FaceScreen.Action.EXPORT_DIAGNOSTIC->shareSession("text/plain",session.watchfaceDiagnostic())
             FaceScreen.Action.IMPORT_IWF->startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).apply{type="*/*";addCategory(Intent.CATEGORY_OPENABLE)},124)
             FaceScreen.Action.IMAGE->startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).apply{type="image/*";addCategory(Intent.CATEGORY_OPENABLE)},123)
             FaceScreen.Action.SAVE->saveFaceDialog(false)

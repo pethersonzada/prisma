@@ -182,6 +182,26 @@ class BleSession(context: Context) {
     private fun healthSummary(): String = idoLive?.let {
             "${it.steps} passos\n${it.meters} m percorridos\nÚltima FC: ${it.lastHeartRate?.let { hr -> "$hr bpm" } ?: "indisponível"}"
         } ?: "Passos: —\nDistância: —\nÚltima FC: —"
+    fun watchfaceDiagnostic(): String = buildString {
+        append("Prisma XS-1 | Diagnóstico de mostradores | sessão atual\n")
+        append("Consulta 02 02: ").append(when {
+            faceFeaturesHex != null -> "resposta recebida"
+            IdoQueries.Query.FEATURES in timedOutQueries -> "timeout"
+            IdoQueries.Query.FEATURES in faceQueriesRequested -> "solicitada sem resposta"
+            else -> "não iniciada"
+        }).append("\n")
+        append("Consulta 02 07: ").append(when {
+            faceExtendedHex != null -> "resposta recebida"
+            IdoQueries.Query.EXTENDED_FEATURES in timedOutQueries -> "timeout"
+            IdoQueries.Query.EXTENDED_FEATURES in faceQueriesRequested -> "solicitada sem resposta"
+            else -> "não iniciada"
+        }).append("\n")
+        append(WatchfaceCompatibility.Evidence(idoInfo, faceFeaturesHex, faceExtendedHex).summary())
+        append("\nHEX 02 02 completo: ").append(faceFeaturesHex ?: "indisponível")
+        append("\nHEX 02 07 completo: ").append(faceExtendedHex ?: "indisponível")
+        append("\nTransferência IWF bloqueada; protocolo não homologado.\n")
+    }
+
     private fun technicalSummary(): String = buildString {
             append(if (idoChannels || connectionState.state == BleConnectionState.State.READY) "Relógio conectado" else "Identificação do relógio")
             if (idoChannels) append("\nCanais IDO identificados: normal" + if (idoBulkChannel) " e bulk" else "")
