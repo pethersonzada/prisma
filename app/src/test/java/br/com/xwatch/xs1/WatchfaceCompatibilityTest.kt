@@ -61,4 +61,25 @@ class WatchfaceCompatibilityTest {
         assertFalse(evidence.canTransfer)
     }
 
+    @Test fun matrizDeEvidenciasNaoAutorizaTransferencia() {
+        val device = IdoDeviceInfo.Info(0x1EB0, 1, 1, 0, 83)
+        for (identified in listOf(false, true)) {
+            for (handshake in listOf(false, true)) {
+                for (profile in listOf(false, true)) {
+                    val evidence = WatchfaceCompatibility.Evidence(
+                        if (identified) device else null,
+                        "02 02 FF", "02 07 FF", handshake, profile
+                    )
+                    val expected = when {
+                        identified && handshake && profile -> WatchfaceCompatibility.Status.AGUARDANDO_HOMOLOGACAO
+                        identified -> WatchfaceCompatibility.Status.IDENTIFICADO_SEM_PROTOCOLO
+                        else -> WatchfaceCompatibility.Status.CAPACIDADES_SEM_IDENTIFICACAO
+                    }
+                    assertEquals("Identificado=$identified handshake=$handshake perfil=$profile", expected, evidence.status)
+                    assertFalse("Transferência bloqueada em todas as combinações", evidence.canTransfer)
+                }
+            }
+        }
+    }
+
 }
