@@ -202,11 +202,13 @@ class BleSession(context: Context) {
             append("\nMostradores IWF: " + faceEvidence.status.name)
             append("\nCapacidades BLE: " + when {
                 faceFeaturesHex != null -> "resposta recebida"
+                IdoQueries.Query.FEATURES in timedOutQueries -> "tempo esgotado; reconecte antes de repetir"
                 IdoQueries.Query.FEATURES in faceQueriesRequested -> "solicitada, sem resposta registrada"
                 else -> "não solicitada nesta sessão"
             })
             append("\nCapacidades estendidas: " + when {
                 faceExtendedHex != null -> "resposta recebida"
+                IdoQueries.Query.EXTENDED_FEATURES in timedOutQueries -> "tempo esgotado; reconecte antes de repetir"
                 IdoQueries.Query.EXTENDED_FEATURES in faceQueriesRequested -> "solicitada, sem resposta registrada"
                 else -> "não solicitada nesta sessão"
             })
