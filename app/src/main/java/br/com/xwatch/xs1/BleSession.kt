@@ -197,6 +197,11 @@ class BleSession(context: Context) {
                 IdoEntrySession.Binding.UNCERTAIN -> "resposta não reconhecida"
             })
             append("\nHorário: " + if (entrySession.timeAck) "ACK observado; confira o relógio" else "não confirmado")
+            val faceEvidence = WatchfaceCompatibility.Evidence(idoInfo, faceFeaturesHex, faceExtendedHex)
+            append("\nMostradores IWF: " + faceEvidence.status.name)
+            append("\nCapacidades BLE: " + if (faceFeaturesHex != null) "resposta recebida" else "não consultadas")
+            append("\nCapacidades estendidas: " + if (faceExtendedHex != null) "resposta recebida" else "não consultadas")
+            append("\nTransferência IWF: bloqueada, protocolo não homologado")
             append("\nEvidências limitadas à sessão atual.")
         }
     private fun updateWatchSummary() = publish()
