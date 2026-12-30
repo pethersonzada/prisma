@@ -1417,11 +1417,19 @@ class BleSession(context: Context) {
         if(query in timedOutQueries)log("Consulta sem resposta anterior; reconecte para evitar resposta tardia.")
         else if (idoActive) {
             log("Consulta não iniciada: canal IDO ocupado.")
+        } else if (!idoChannels) {
+            log("Consulta não iniciada: canais IDO indisponíveis nesta conexão.")
         } else {
+            val previousQuery = idoSelectedQuery
             idoSelectedQuery = query
             startIdo(it)
-            if (idoActive && (query == IdoQueries.Query.FEATURES || query == IdoQueries.Query.EXTENDED_FEATURES)) {
-                faceQueriesRequested.add(query)
+            if (idoActive) {
+                if (query == IdoQueries.Query.FEATURES || query == IdoQueries.Query.EXTENDED_FEATURES) {
+                    faceQueriesRequested.add(query)
+                }
+            } else {
+                idoSelectedQuery = previousQuery
+                log("Consulta não iniciada: transporte IDO não ficou disponível.")
             }
         }
     }
